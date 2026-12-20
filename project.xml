@@ -150,6 +150,7 @@
 	<section if="android">
 		<architecture exclude="armv7"/>
 		<config:android permission="android.permission.VIBRATE"/>
+		<config:android target-sdk-version="35" minimum-sdk-version="23" gradle-version="8.9" gradle-plugin="8.7.3"/>
 	</section>
 
 	<!-- _____________________________ Path Settings ____________________________ -->
