@@ -222,6 +222,9 @@ jobs:
           echo "ANDROID_HOST=linux-x86_64" >> $GITHUB_ENV
           echo "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" >> $GITHUB_PATH
           ls $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++
+          NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -e "$NDK_BIN/llvm-ranlib" ]; then sudo ln -sf "$NDK_BIN/llvm-ar" "$NDK_BIN/llvm-ranlib"; fi
+          ls -l "$NDK_BIN/llvm-ar" "$NDK_BIN/llvm-ranlib"
           haxelib run lime config ANDROID_SDK $ANDROID_HOME -nocffi
           haxelib run lime config ANDROID_NDK_ROOT $NDK -nocffi
           haxelib run lime config JAVA_HOME $JAVA_HOME -nocffi
