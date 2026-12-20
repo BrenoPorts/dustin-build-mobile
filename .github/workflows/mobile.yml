@@ -52,7 +52,7 @@ permissions:
 
 env:
   HAXE_VERSION: 4.3.7
-  NDK_VERSION: r25c
+  NDK_VERSION: r21e
   LIBS_CACHE_VERSION: dustin-v1
   HXCPP_COMPILE_CACHE: ${{ github.workspace }}/.hxcpp_cache
   GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.vfs.watch=false
@@ -134,14 +134,14 @@ jobs:
       - name: Finding a preinstalled Android NDK
         id: find-ndk
         run: |
-          for dir in $(ls -d $ANDROID_HOME/ndk/25.* 2>/dev/null | sort -V -r); do
+          for dir in $(ls -d $ANDROID_HOME/ndk/21.* 2>/dev/null | sort -V -r); do
             if [ -x "$dir/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" ]; then
               echo "Using preinstalled NDK $dir"
               echo "path=$dir" >> $GITHUB_OUTPUT
               exit 0
             fi
           done
-          echo "No preinstalled NDK 25 found, downloading ${{ env.NDK_VERSION }}"
+          echo "No preinstalled NDK 21 found, downloading ${{ env.NDK_VERSION }}"
 
       - name: Setting up Android NDK
         id: setup-ndk
@@ -202,9 +202,6 @@ jobs:
           echo "ANDROID_HOST=linux-x86_64" >> $GITHUB_ENV
           echo "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" >> $GITHUB_PATH
           ls $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++
-          NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          if [ ! -e "$NDK_BIN/llvm-ranlib" ]; then sudo ln -sf "$NDK_BIN/llvm-ar" "$NDK_BIN/llvm-ranlib"; fi
-          ls -l "$NDK_BIN/llvm-ar" "$NDK_BIN/llvm-ranlib"
           haxelib run lime config ANDROID_SDK $ANDROID_HOME -nocffi
           haxelib run lime config ANDROID_NDK_ROOT $NDK -nocffi
           haxelib run lime config JAVA_HOME $JAVA_HOME -nocffi
@@ -242,10 +239,15 @@ jobs:
           }
           EOF
 
+      - name: Setting up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Optimizing assets
         run: |
-          python3 -m pip install --quiet --break-system-packages Pillow pyoxipng
-          python3 building/optimize.py assets mods --level 2
+          python -m pip install --quiet Pillow pyoxipng
+          python building/optimize.py assets mods --level 2
 
       - name: Building the game
         run: |
@@ -395,10 +397,15 @@ jobs:
             find .hxcpp_cache -type d -name "pch*" -prune -exec rm -rf {} +
           fi
 
+      - name: Setting up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Optimizing assets
         run: |
-          python3 -m pip install --quiet --break-system-packages Pillow pyoxipng
-          python3 building/optimize.py assets mods --level 2
+          python -m pip install --quiet Pillow pyoxipng
+          python building/optimize.py assets mods --level 2
 
       - name: Building the game
         run: |
