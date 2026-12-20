@@ -134,7 +134,7 @@ jobs:
       - name: Computing the cache key
         id: key
         run: |
-          SCRIPT=$(sha1sum building/optimize.py | cut -c1-12)
+          SCRIPT=$(git rev-parse HEAD:building/optimizer | cut -c1-12)
           ASSETS=$(git rev-parse HEAD:assets | cut -c1-12)
           MOD=$(git rev-parse HEAD:mods/dustin | cut -c1-12)
           echo "key=optimized-${{ env.OPTIMIZE_CACHE_VERSION }}-$SCRIPT-$ASSETS-$MOD" >> $GITHUB_OUTPUT
@@ -150,31 +150,46 @@ jobs:
           lookup-only: true
           enableCrossOsArchive: true
 
-      - name: Setting up Python
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
       - name: Installing optimization tools
         if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y -qq ffmpeg libjpeg-turbo-progs
-          python -m pip install --quiet Pillow pyoxipng imagequant
+        run: sudo apt-get install -y -qq ffmpeg libjpeg-turbo-progs
+
+      - name: Restoring the optimizer build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            building/optimizer/target
+          key: optimizer-build-${{ runner.os }}-${{ hashFiles('building/optimizer/Cargo.lock', 'building/optimizer/src/**') }}
+          restore-keys: optimizer-build-${{ runner.os }}-
+
+      - name: Building the optimizer
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked --manifest-path building/optimizer/Cargo.toml
+
+      - name: Restoring previously optimized files
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .optimizer-store
+          key: optimizer-store-${{ github.run_id }}
+          restore-keys: optimizer-store-
 
       - name: Optimizing assets
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          START=$(date +%s)
-          python building/optimize.py assets mods --lossy --level 2 | tee optimize.log
-          END=$(date +%s)
-          {
-            echo "### Asset optimization"
-            echo '```'
-            cat optimize.log
-            echo '```'
-            echo "Took $(( (END - START) / 60 ))m $(( (END - START) % 60 ))s"
-          } >> $GITHUB_STEP_SUMMARY
+          echo "### Asset optimization" >> $GITHUB_STEP_SUMMARY
+          building/optimizer/target/release/funkin-optimizer assets mods --lossy --level 2 --store .optimizer-store --prune --summary $GITHUB_STEP_SUMMARY
+
+      - name: Saving optimized files for the next runs
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .optimizer-store
+          key: optimizer-store-${{ github.run_id }}
 
       - name: Saving optimized assets
         if: steps.cache.outputs.cache-hit != 'true'

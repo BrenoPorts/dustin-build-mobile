@@ -13,3 +13,6 @@ addons/*
 addons/*
 !addons/readme.txt
 dev-libs/
+
+building/optimizer/target/
+.optimizer-store/

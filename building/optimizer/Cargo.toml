@@ -1,0 +1,32 @@
+[package]
+name = "funkin-optimizer"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "funkin-optimizer"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+imagequant = { version = "4", default-features = false, features = ["threads"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = "0.7"
+oxipng = { version = "10", default-features = false, features = ["parallel", "zopfli"] }
+png = "0.18"
+quick-xml = "0.42"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+walkdir = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = true
