@@ -147,6 +147,10 @@
 		<str id="hapticsMode-desc">When the device vibrates. None turns it off, Only Notes vibrates when you hit or miss a note and when you die, All also vibrates in menus.</str>
 		<str id="hapticsIntensity-name">Haptics Intensity</str>
 		<str id="hapticsIntensity-desc">How strong the vibration is, from 0.1 to 5.0. Above 1.0 the vibration also lasts longer. Some devices only support one strength.</str>
+		<str id="unlockAll-name">Unlock All</str>
+		<str id="unlockAll-desc">Unlocks every week, song, shop item and secret of the game. Select it twice to confirm.</str>
+		<str id="unlockAll-confirm"> (Confirm?)</str>
+		<str id="unlockAll-done"> (Done!)</str>
 	</group>
 
 	<group name="MiscOptions" prefix="MiscOptions.">
