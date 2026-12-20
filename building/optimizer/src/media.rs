@@ -145,6 +145,14 @@ fn encode(settings: &Settings, path: &Path, extension: &str, args: Vec<String>) 
     Ok(result?.filter(|data| !data.is_empty()))
 }
 
+pub fn ogg_quality(settings: &Settings, path: &Path) -> f32 {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match settings.args.ogg_voice_quality {
+        Some(quality) if name.contains("voice") => quality,
+        _ => settings.args.ogg_quality,
+    }
+}
+
 pub fn optimize_ogg(path: &Path, data: &[u8], settings: &Settings) -> Result<Option<Vec<u8>>> {
     if !settings.lossy_for(path) {
         return Ok(None);
@@ -160,7 +168,7 @@ pub fn optimize_ogg(path: &Path, data: &[u8], settings: &Settings) -> Result<Opt
         "-c:a".into(),
         "libvorbis".into(),
         "-q:a".into(),
-        format!("{}", settings.args.ogg_quality),
+        format!("{}", ogg_quality(settings, path)),
         "-map_metadata".into(),
         "-1".into(),
     ];

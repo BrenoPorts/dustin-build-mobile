@@ -49,6 +49,8 @@ pub struct Args {
     pub jpg_quality: u8,
     #[arg(long, default_value_t = 4.0, help = "Vorbis quality (-1 to 10) used with --lossy")]
     pub ogg_quality: f32,
+    #[arg(long, help = "Vorbis quality for vocal tracks (files with \"voice\" in the name), defaults to --ogg-quality")]
+    pub ogg_voice_quality: Option<f32>,
     #[arg(long, default_value_t = 144000, help = "Leave OGG files at or below this bitrate untouched")]
     pub ogg_skip_bitrate: u64,
     #[arg(long, help = "Never turn stereo OGG files with identical channels into mono")]
@@ -146,7 +148,7 @@ impl Settings {
         let detail = match kind {
             Kind::Png => format!("{}|{}|{}|{}|{}|{}|{}|{}", lossy, a.level, a.zopfli, a.png_quality, a.png_speed, a.png_dither, a.png_min_psnr, a.min_gain),
             Kind::Jpg => format!("{}|{}|{}|{}", lossy, a.jpg_quality, a.min_gain, self.tools.jpegtran.is_some()),
-            Kind::Ogg => format!("{}|{}|{}|{}|{}", lossy, a.ogg_quality, a.ogg_skip_bitrate, a.no_mono, a.min_gain),
+            Kind::Ogg => format!("{}|{}|{}|{}|{}", lossy, crate::media::ogg_quality(self, path), a.ogg_skip_bitrate, a.no_mono, a.min_gain),
             Kind::Video => format!("{}|{}|{}|{}|{}|{}", lossy, a.video_crf, a.video_preset, a.video_height, a.video_audio_bitrate, a.min_gain),
             _ => String::new(),
         };
