@@ -4,6 +4,7 @@ package funkin.menus;
 import flixel.tweens.FlxTween;
 import flixel.util.FlxColor;
 import funkin.backend.assets.ModsFolder;
+import funkin.mobile.TouchUtil;
 import haxe.io.Path;
 import sys.FileSystem;
 
@@ -43,19 +44,32 @@ class ModSwitchMenu extends MusicBeatSubstate {
 		}
 		add(alphabets);
 		changeSelection(0, true);
+
+		addBackButton();
 	}
 
 	public override function update(elapsed:Float) {
 		super.update(elapsed);
 
-		changeSelection((controls.DOWN_P ? 1 : 0) + (controls.UP_P ? -1 : 0) - FlxG.mouse.wheel);
+		changeSelection((controls.DOWN_P ? 1 : 0) + (controls.UP_P ? -1 : 0) - FlxG.mouse.wheel + TouchUtil.verticalScroll);
 
-		if (controls.ACCEPT) {
+		var touchAccept = false;
+		if (TouchUtil.tapped) {
+			for (index => item in alphabets.members) {
+				if (item != null && TouchUtil.overlaps(item, subCam)) {
+					if (index != curSelected) changeSelection(index - curSelected);
+					else touchAccept = true;
+					break;
+				}
+			}
+		}
+
+		if (controls.ACCEPT || touchAccept) {
 			ModsFolder.switchMod(mods[curSelected]);
 			close();
 		}
 
-		if (controls.BACK)
+		if (controls.BACK || mobileBackPressed)
 			close();
 	}
 

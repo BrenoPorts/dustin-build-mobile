@@ -8,6 +8,8 @@ import openfl.events.ErrorEvent;
 import openfl.events.UncaughtErrorEvent;
 
 final class CrashHandler {
+	public static var blocking:Bool = false;
+
 	public static function init() {
 		Lib.current.loaderInfo.uncaughtErrorEvents.addEventListener(UncaughtErrorEvent.UNCAUGHT_ERROR, onUncaughtError);
 		#if cpp
@@ -18,17 +20,38 @@ final class CrashHandler {
 	}
 
 	public static function onUncaughtError(e:UncaughtErrorEvent) {
-		var m:String = e.error;
-		if (Std.isOfType(e.error, Error)) {
-			var err:Error = cast e.error;
-			m = '${err.message}';
-		} else if (Std.isOfType(e.error, ErrorEvent)) {
-			var err:ErrorEvent = cast e.error;
-			m = '${err.text}';
+		e.preventDefault();
+		e.stopPropagation();
+		e.stopImmediatePropagation();
+		if (blocking) return;
+		if (AntiCrash.enabled) {
+			AntiCrash.handleError(e.error, "event");
+			return;
 		}
-		var stack = CallStack.exceptionStack();
+		present(describe(e.error), CallStack.exceptionStack());
+	}
+
+	#if (cpp || hl)
+	private static function onError(message:Dynamic):Void
+	{
+		throw Std.string(message);
+	}
+	#end
+
+	static function describe(error:Dynamic):String {
+		if (error == null) return "Unknown error";
+		if (Std.isOfType(error, Error))
+			return (cast error:Error).message;
+		if (Std.isOfType(error, ErrorEvent))
+			return (cast error:ErrorEvent).text;
+		return Std.string(error);
+	}
+
+	public static function present(message:String, stack:Array<StackItem>) {
+		if (blocking) return;
+		blocking = true;
 		var stackLabel:String = "";
-		for(e in stack) {
+		if (stack != null) for(e in stack) {
 			switch(e) {
 				case CFunction: stackLabel += "Non-Haxe (C) Function";
 				case Module(c): stackLabel += 'Module ${c}';
@@ -47,20 +70,9 @@ final class CrashHandler {
 			stackLabel += "\r\n";
 		}
 
-		e.preventDefault();
-		e.stopPropagation();
-		e.stopImmediatePropagation();
-
-		NativeAPI.showMessageBox("Codename Engine Crash Handler", 'Uncaught Error:$m\n\n$stackLabel', MSG_ERROR);
+		NativeAPI.showMessageBox("Codename Engine Crash Handler", 'Uncaught Error:$message\n\n$stackLabel', MSG_ERROR);
 		#if sys
 		Sys.exit(1);
 		#end
 	}
-
-	#if (cpp || hl)
-	private static function onError(message:Dynamic):Void
-	{
-		throw Std.string(message);
-	}
-	#end
 }

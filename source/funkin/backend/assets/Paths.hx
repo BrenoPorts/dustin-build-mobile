@@ -242,6 +242,14 @@ class Paths
 	 * @param Ext Extension of the image.
 	 * @return FlxFramesCollection Frames
 	 */
+	public static var traceLoading:Bool = false;
+
+	public static inline function loadTrace(text:String) {
+		#if mobile
+		if (traceLoading) Logs.trace('[Load] $text', VERBOSE);
+		#end
+	}
+
 	static function loadFrames(path:String, Unique:Bool = false, Key:String = null, SkipAtlasCheck:Bool = false, SkipMultiCheck:Bool = false, ?Ext:String = null):FlxFramesCollection {
 		var noExt = Path.withoutExtension(path);
 		var ext = Ext != null ? Ext : Flags.IMAGE_EXT;

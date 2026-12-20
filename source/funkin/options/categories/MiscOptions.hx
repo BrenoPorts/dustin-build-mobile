@@ -7,7 +7,14 @@ class MiscOptions extends TreeMenuScreen {
 	public function new() {
 		super('optionsTree.miscellaneous-name', 'optionsTree.miscellaneous-desc', 'MiscOptions.');
 
+		#if mobile
+		Options.devMode = false;
+		var devModeOption = new Checkbox(getNameID('devMode'), getDescID('devMode'), 'devMode');
+		devModeOption.locked = true;
+		add(devModeOption);
+		#else
 		add(new Checkbox(getNameID('devMode'), getDescID('devMode'), 'devMode'));
+		#end
 		add(new Checkbox(getNameID('allowConfigWarning'), getDescID('allowConfigWarning'), 'allowConfigWarning'));
 		#if UPDATE_CHECKING
 		add(new Checkbox(getNameID('betaUpdates'), getDescID('betaUpdates'), 'betaUpdates'));

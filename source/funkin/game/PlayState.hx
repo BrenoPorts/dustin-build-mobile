@@ -224,7 +224,7 @@ class PlayState extends MusicBeatState
 	/**
 	 * Whenever the player can press 7, 8 or 9 to access the debug menus.
 	 */
-	public var canAccessDebugMenus:Bool = !Flags.DISABLE_EDITORS;
+	public var canAccessDebugMenus:Bool = #if mobile false #else !Flags.DISABLE_EDITORS #end;
 	/**
 	 * Whether or not to show the secret gitaroo pause.
 	 */
@@ -301,6 +301,9 @@ class PlayState extends MusicBeatState
 	 */
 	public var iconArray:Array<HealthIcon> = [];
 
+	public var hitbox:funkin.mobile.Hitbox;
+	public var mobileArrows:Bool = false;
+	public var mobilePauseCircle:FlxSprite;
 	/**
 	 * Camera for the HUD (notes, misses).
 	 */
@@ -659,7 +662,10 @@ class PlayState extends MusicBeatState
 		FlxG.cameras.add(camHUD = new HudCamera(), false);
 		camHUD.bgColor.alpha = 0;
 
-		downscroll = Options.downscroll;
+		#if mobile
+		mobileArrows = funkin.mobile.Hitbox.isArrowsMode();
+		#end
+		downscroll = Options.downscroll #if mobile || mobileArrows #end;
 
 		persistentUpdate = true;
 		persistentDraw = true;
@@ -774,16 +780,24 @@ class PlayState extends MusicBeatState
 
 			var strOffset:Float = strumLine.strumLinePos != null ? strumLine.strumLinePos : (strumLine.type == 1 ? 0.75 : 0.25);
 			var strScale:Float = strumLine.strumScale != null ? strumLine.strumScale : 1;
+			var isPlayerLine:Bool = !(strumLine.type == 2 || (!coopMode && !((strumLine.type == 1 && !opponentMode) || (strumLine.type == 0 && opponentMode))));
+			#if mobile
+			if (isPlayerLine && mobileArrows)
+				strScale *= funkin.mobile.Hitbox.getArrowsScale();
+			#end
 			var strSpacing:Float = strumLine.strumSpacing == null ? 1 : strumLine.strumSpacing;
 			var keyCount:Int = strumLine.keyCount == null ? 4 : strumLine.keyCount;
 			var strXPos:Float = StrumLine.calculateStartingXPos(strOffset, strScale, strSpacing, keyCount);
 			var startingPos:FlxPoint = strumLine.strumPos != null ?
 				FlxPoint.get(strumLine.strumPos[0] == 0 ? strXPos : strumLine.strumPos[0], strumLine.strumPos[1]) :
 				FlxPoint.get(strXPos, this.strumLine.y);
+			#if mobile
+			startingPos.x = fitMobileStrumX(startingPos.x, strScale, strSpacing, keyCount, strumLine.strumPos != null && strumLine.strumPos[0] != 0);
+			#end
 			var strLine = new StrumLine(chars,
 				startingPos,
-				strumLine.strumScale == null ? 1 : strumLine.strumScale,
-				strumLine.type == 2 || (!coopMode && !((strumLine.type == 1 && !opponentMode) || (strumLine.type == 0 && opponentMode))),
+				strScale,
+				!isPlayerLine,
 				strumLine.type != 1, coopMode ? ((strumLine.type == 1) != opponentMode ? controlsP1 : controlsP2) : controls,
 				strumLine.vocalsSuffix
 			);
@@ -895,6 +909,136 @@ class PlayState extends MusicBeatState
 			SaveWarning.warningFunc = saveWarn;
 			SaveWarning.saveFunc = () -> Charter.saveEverything(false);
 		}
+
+		#if mobile
+		createMobileControls();
+		#end
+	}
+
+	public function createMobileControls() {
+		if (hitbox == null) {
+			hitbox = new funkin.mobile.Hitbox(getMobileKeyCount());
+			hitbox.cameras = [createMobileCamera()];
+			add(hitbox);
+		}
+		hitbox.arrowTargets = getMobileArrowTargets;
+		hitbox.arrowCamera = camHUD;
+		applyMobileArrowsLayout();
+		if (mobilePauseCircle == null) {
+			mobilePauseCircle = new FlxSprite().loadGraphic(Paths.image('mobile/pauseCircle'));
+			mobilePauseCircle.scale.set(0.84, 0.8);
+			mobilePauseCircle.updateHitbox();
+			mobilePauseCircle.scrollFactor.set();
+			mobilePauseCircle.antialiasing = true;
+			mobilePauseCircle.alpha = 0.1;
+			mobilePauseCircle.cameras = [createMobileCamera()];
+			add(mobilePauseCircle);
+		}
+		addPauseButton();
+		mobilePauseButton.alpha = 1;
+		mobilePauseCircle.x = mobilePauseButton.x + mobilePauseButton.width / 2 - mobilePauseCircle.width / 2;
+		mobilePauseCircle.y = mobilePauseButton.y + mobilePauseButton.height / 2 - mobilePauseCircle.height / 2;
+	}
+
+	function getMobilePlayerLine():StrumLine {
+		for (strLine in strumLines.members)
+			if (strLine != null && !strLine.cpu && strLine.members.length > 0)
+				return strLine;
+		return null;
+	}
+
+	function getMobileArrowTargets():Array<FlxSprite> {
+		var strLine = getMobilePlayerLine();
+		return strLine == null ? null : [for (strum in strLine.members) strum];
+	}
+
+	function fitMobileStrumX(x:Float, scale:Float, spacing:Float, keyCount:Int, absolute:Bool):Float {
+		var width = Note.swagWidth * scale * (spacing * (keyCount - 1) + 1);
+		return funkin.backend.utils.ScreenUtil.fitStrumX(x, width, absolute);
+	}
+
+	public function applyMobileArrowsLayout() {
+		if (!mobileArrows) return;
+		var area = funkin.backend.utils.ScreenUtil.usableArea();
+		var opponentShown = false;
+		for (strLine in strumLines.members) {
+			if (strLine == null) continue;
+			if (strLine.cpu) {
+				var shown = !opponentShown && strLine.data != null && strLine.data.visible != false;
+				strLine.visible = shown;
+				if (!shown) continue;
+				opponentShown = true;
+				layoutMobileOpponentLine(strLine);
+				continue;
+			}
+			layoutMobilePlayerLine(strLine, area.left, area.right);
+		}
+	}
+
+	function layoutMobilePlayerLine(strLine:StrumLine, areaLeft:Float, areaRight:Float) {
+		var count = strLine.members.length;
+		if (count == 0) return;
+		var shift = funkin.mobile.Hitbox.ARROWS_SHIFT * funkin.mobile.Hitbox.getArrowsAmplification();
+		var size = Note.swagWidth * strLine.strumScale;
+		var stride = size * funkin.mobile.Hitbox.getArrowsSpacing();
+		var half = Std.int(count / 2);
+		var gap = count > 1 ? shift * 3 : 0;
+		var maxSpan = areaRight - areaLeft - size;
+		if (count > 1 && stride * (count - 1) + gap > maxSpan) {
+			var fit = maxSpan / (stride * (count - 1) + gap);
+			stride *= fit;
+			shift *= fit;
+			gap *= fit;
+		}
+		var firstCenter = (FlxG.width - stride * count) / 2 + funkin.mobile.Hitbox.ARROWS_X_OFFSET + funkin.mobile.Hitbox.ARROWS_CENTER_OFFSET - shift * 2;
+		var lastCenter = firstCenter + stride * (count - 1) + gap;
+		var minCenter = areaLeft + size / 2;
+		var maxCenter = areaRight - size / 2;
+		if (firstCenter < minCenter) firstCenter += minCenter - firstCenter;
+		else if (lastCenter > maxCenter) firstCenter -= lastCenter - maxCenter;
+		var visualY = (FlxG.height - size) * funkin.mobile.Hitbox.ARROWS_BOTTOM_RATIO - funkin.mobile.Hitbox.ARROWS_Y_OFFSET;
+		for (i => strum in strLine.members)
+			if (strum != null) {
+				keepMobileStrumIntro(strum, i);
+				var center = firstCenter + stride * i + (i >= half ? gap : 0);
+				strum.x = center - strum.width / 2;
+				strum.y = mobileHudY(visualY, strum.height);
+			}
+	}
+
+	function mobileHudY(visualY:Float, height:Float):Float
+		return downscroll ? FlxG.height - height - visualY : visualY;
+
+	function layoutMobileOpponentLine(strLine:StrumLine) {
+		strLine.notes.visible = false;
+		var miniScale = funkin.mobile.Hitbox.getOpponentScale();
+		var scale = Flags.DEFAULT_NOTE_SCALE * strLine.strumScale * miniScale;
+		var stride = Note.swagWidth * strLine.strumScale * miniScale;
+		var x = funkin.backend.utils.ScreenUtil.safeLeft + funkin.mobile.Hitbox.OPPONENT_X_OFFSET;
+		for (i => strum in strLine.members) {
+			if (strum == null) continue;
+			keepMobileStrumIntro(strum, i);
+			strum.scale.set(scale, scale);
+			strum.updateHitbox();
+			strum.x = x + stride * i;
+			strum.y = healthBarBG != null ? healthBarBG.y + healthBarBG.height / 2 - strum.height / 2 : this.strumLine.y;
+		}
+	}
+
+	function keepMobileStrumIntro(strum:Strum, index:Int) {
+		var hasTween = false;
+		@:privateAccess FlxTween.globalManager.forEachTweensOf(strum, ["y"], (_) -> hasTween = true);
+		if (!hasTween) return;
+		FlxTween.cancelTweensOf(strum, ["y"]);
+		if (strum.alpha < 1)
+			FlxTween.tween(strum, {alpha: 1}, 1, {ease: FlxEase.circOut, startDelay: 0.5 + 0.2 * index});
+	}
+
+	function getMobileKeyCount():Int {
+		for (strLine in strumLines.members)
+			if (strLine != null && !strLine.cpu && strLine.members.length > 0)
+				return strLine.members.length;
+		return 4;
 	}
 
 	@:dox(hide) public override function createPost() {
@@ -1407,7 +1551,18 @@ class PlayState extends MusicBeatState
 		while(events.length > 0 && events.last().time <= Conductor.songPosition)
 			executeEvent(events.pop());
 
-		if (controls.PAUSE && startedCountdown && canPause)
+		if (hitbox != null && hitbox.exists) {
+			var mobileKeyCount = getMobileKeyCount();
+			if (mobileKeyCount != hitbox.keyCount) {
+				hitbox.ensureKeyCount(mobileKeyCount);
+				applyMobileArrowsLayout();
+			}
+		}
+
+		#if mobile
+		if (mobilePauseCircle != null) mobilePauseCircle.visible = !funkin.mobile.ExternalInput.touchDisabled;
+		#end
+		if ((controls.PAUSE || (mobilePauseButton != null && mobilePauseButton.justPressed)) && startedCountdown && canPause)
 			pauseGame();
 
 		if (generatedMusic)
@@ -1685,6 +1840,9 @@ class PlayState extends MusicBeatState
 
 		deathCounter++;
 
+		#if mobile
+		funkin.mobile.Haptics.death();
+		#end
 		openSubState(new GameOverSubstate(event.x, event.y, event.deathCharID, event.isPlayer, event.gameOverSong, event.lossSFX, event.retrySFX));
 
 		gameAndCharsEvent("onPostGameOver", event);
@@ -1817,6 +1975,9 @@ class PlayState extends MusicBeatState
 		misses += event.misses;
 
 		if (event.playMissSound) FlxG.sound.play(event.missSound, event.missVolume);
+		#if mobile
+		if (strumLine != null && !strumLine.cpu) funkin.mobile.Haptics.miss();
+		#end
 
 		if (event.muteVocals) {
 			vocals.volume = 0;
@@ -1891,6 +2052,9 @@ class PlayState extends MusicBeatState
 		else
 			event = EventManager.get(NoteHitEvent).recycle(false, false, false, null, defaultDisplayRating, defaultDisplayCombo, note, strumLine.characters, false, note.noteType, note.animSuffix.getDefault(note.strumID < strumLine.members.length ? strumLine.members[note.strumID].animSuffix : strumLine.animSuffix), "game/score/", "", note.strumID, 0, null, 0, daRating, false, 0.5, true, 0.7, true, true, iconP2);
 		event.deleteNote = !note.isSustainNote; // work around, to allow sustain notes to be deleted
+		#if mobile
+		if (strumLine != null && !strumLine.cpu && !note.isSustainNote) funkin.mobile.Haptics.noteHit();
+		#end
 		event = scripts.event(strumLine != null && !strumLine.cpu ? "onPlayerHit" : "onDadHit", event);
 		strumLine.onHit.dispatch(event);
 		gameAndCharsEvent("onNoteHit", event);

@@ -90,6 +90,14 @@ class Script extends FlxBasic implements IFlxDestroyable {
 			"FunkinSprite"		=> funkin.backend.FunkinSprite,
 			"Alphabet"			=> funkin.menus.ui.Alphabet,
 
+			"TouchUtil"			=> funkin.mobile.TouchUtil,
+			"MobileButton"		=> funkin.mobile.MobileButton,
+			"MobileControls"	=> funkin.mobile.MobileControls,
+			"Hitbox"			=> funkin.mobile.Hitbox,
+			"AntiCrash"			=> funkin.backend.system.modules.AntiCrash,
+			"isMobile"			=> #if mobile true #else false #end,
+			"ScreenUtil"		=> funkin.backend.utils.ScreenUtil,
+
 			"CoolUtil"			=> funkin.backend.utils.CoolUtil,
 			"IniUtil"			=> funkin.backend.utils.IniUtil,
 			"XMLUtil"			=> funkin.backend.utils.XMLUtil,
@@ -113,6 +121,10 @@ class Script extends FlxBasic implements IFlxDestroyable {
 	**/
 	public static function getDefaultImportRedirects():Map<String, String> {
 		var redirects:Map<String, String> = [];
+
+		#if NO_STORAGE
+		redirects["sys.FileSystem"] = "funkin.backend.utils.EmbeddedFileSystem";
+		#end
 
 		// Events
 		final events = "funkin.backend.scripting.events.";

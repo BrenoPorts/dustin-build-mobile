@@ -160,6 +160,8 @@ class AssetsLibraryList extends AssetLibrary {
 		#end
 
 		__defaultLibraries.push(ModsFolder.loadLibraryFromFolder('assets', './${Main.pathBack}assets/', true, SOURCE));
+		#elseif (mobile && MOD_SUPPORT)
+		__defaultLibraries.push(ModsFolder.prepareModLibrary('assets', new EmbeddedAssetsLibrary(this.base), true, SOURCE));
 		#elseif USE_ADAPTED_ASSETS
 		__defaultLibraries.push(ModsFolder.loadLibraryFromFolder('assets', './assets/', true, SOURCE));
 		#end

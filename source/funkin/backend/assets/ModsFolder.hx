@@ -60,6 +60,7 @@ class ModsFolder {
 	 */
 	public static function switchMod(mod:String) {
 		Options.lastLoadedMod = currentModFolder = mod;
+		funkin.backend.system.modules.AntiCrash.reset();
 		reloadMods();
 		if(mod == null) {
 			mod = "(default)";
@@ -82,6 +83,11 @@ class ModsFolder {
 	 * @param force Whenever the mod should be reloaded if it has already been loaded
 	 */
 	public static function loadModLib(path:String, force:Bool = false, ?modName:String) {
+		#if (MOD_SUPPORT && NO_STORAGE)
+		var embeddedName = Path.withoutDirectory(Path.removeTrailingSlashes(path));
+		if (getEmbeddedModsList().contains(embeddedName))
+			return prepareModLibrary(path.toLowerCase(), new EmbeddedAssetsLibrary(Paths.assetsTree.base, path.toLowerCase(), 'mods/$embeddedName/', modName != null ? modName : embeddedName), force, MODS);
+		#end
 		#if MOD_SUPPORT
 		if (FileSystem.exists('$path.zip'))
 			return loadLibraryFromZip('$path'.toLowerCase(), '$path.zip', force, modName);
@@ -93,8 +99,30 @@ class ModsFolder {
 		#end
 	}
 
+	#if NO_STORAGE
+	static var __embeddedMods:Array<String> = null;
+
+	public static function getEmbeddedModsList():Array<String> {
+		if (__embeddedMods != null) return __embeddedMods;
+		__embeddedMods = [];
+		try {
+			for (id in lime.utils.Assets.list()) {
+				if (!id.startsWith("mods/")) continue;
+				var slash = id.indexOf("/", 5);
+				if (slash < 0) continue;
+				var name = id.substring(5, slash);
+				if (!__embeddedMods.contains(name)) __embeddedMods.push(name);
+			}
+		} catch (e:Dynamic) {}
+		return __embeddedMods;
+	}
+	#end
+
 	public static function getModsList():Array<String> {
 		var mods:Array<String> = [];
+		#if (MOD_SUPPORT && NO_STORAGE)
+		for (mod in getEmbeddedModsList()) mods.push(mod);
+		#end
 		#if MOD_SUPPORT
 		if (!FileSystem.exists(modsPath)) {
 			// Mods directory does not exist yet, create it
@@ -146,6 +174,7 @@ class ModsFolder {
 	}
 
 	public static function registerFont(font:Font) {
+		if (font == null) return null;
 		var openflFont = new OpenFLFont();
 		@:privateAccess
 		openflFont.__fromLimeFont(font);
@@ -156,6 +185,8 @@ class ModsFolder {
 	public static function prepareModLibrary(libName:String, lib:IModsAssetLibrary, force:Bool = false, ?tag:AssetSource) {
 		var openLib = prepareLibrary(libName, force);
 		lib.prefix = 'assets/';
+		if (tag == MODS && lib is ModsFolderLibrary)
+			cast(lib, ModsFolderLibrary).guarded = true;
 		@:privateAccess
 		openLib.__proxy = cast(lib, lime.utils.AssetLibrary);
 		if (tag != null) {

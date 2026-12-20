@@ -19,13 +19,41 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 	public var libName:String;
 	//public var useImageCache:Bool = true;
 	public var prefix = 'assets/';
+	public var guarded:Bool = false;
 
 	public function new(basePath:String, libName:String, ?modName:String) {
-		this.basePath = basePath;
+		#if (MOD_SUPPORT && CASE_INSENSITIVE_MODS)
+		clearCaseCache();
+		#end
+		this.basePath = resolveBasePath(basePath);
 		this.libName = libName;
 		this.prefix = 'assets/$libName/';
 		this.modName = modName == null ? libName : modName;
 		super();
+	}
+
+	static function resolveBasePath(path:String):String {
+		#if (mobile && sys)
+		if (path != null && !path.startsWith("/")) {
+			var cwd = haxe.io.Path.addTrailingSlash(Sys.getCwd());
+			if (path.startsWith("./")) path = path.substr(2);
+			path = haxe.io.Path.removeTrailingSlashes(cwd + path);
+		}
+		#end
+		return path;
+	}
+
+	static function readFileBytes(path:String):Bytes {
+		#if sys
+		try {
+			var data = sys.io.File.getBytes(path);
+			return data == null || data.length == 0 ? null : Bytes.fromBytes(data);
+		} catch (e:Dynamic) {
+			return null;
+		}
+		#else
+		return Bytes.fromFile(path);
+		#end
 	}
 
 	function toString():String {
@@ -45,6 +73,19 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 			return null;
 		var path = getAssetPath();
 		editedTimes[id] = FileSystem.stat(path).mtime.getTime();
+		if (guarded) {
+			if (!ModGuard.validateAudio(path)) return null;
+			var buffer:AudioBuffer = null;
+			ModGuard.beginLoad(path);
+			try {
+				buffer = AudioBuffer.fromFile(path);
+			} catch (e:Dynamic) {
+				Logs.warn('Failed to load sound "$id": $e');
+				buffer = null;
+			}
+			ModGuard.endLoad();
+			return buffer;
+		}
 		var e = AudioBuffer.fromFile(path);
 		// LimeAssets.cache.audio.set('$libName:$id', e);
 		return e;
@@ -55,7 +96,7 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 			return null;
 		var path = getAssetPath();
 		editedTimes[id] = FileSystem.stat(path).mtime.getTime();
-		var e = Bytes.fromFile(path);
+		var e = readFileBytes(path);
 		return e;
 	}
 
@@ -64,7 +105,27 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 			return null;
 		var path = getAssetPath();
 		editedTimes[id] = FileSystem.stat(path).mtime.getTime();
+		#if mobile
+		var font:Font = null;
+		try {
+			var bytes = readFileBytes(path);
+			if (guarded && !ModGuard.validateFont(path, bytes))
+				return null;
+			if (bytes != null && bytes.length > 0) {
+				ModGuard.beginLoad(path);
+				font = Font.fromBytes(bytes);
+				ModGuard.endLoad();
+			}
+		} catch (e:Dynamic) {
+			ModGuard.endLoad();
+			font = null;
+		}
+		if (font == null)
+			return null;
+		return ModsFolder.registerFont(font);
+		#else
 		return ModsFolder.registerFont(Font.fromFile(path));
+		#end
 	}
 
 	public override function getImage(id:String):Image {
@@ -73,8 +134,45 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 		var path = getAssetPath();
 		editedTimes[id] = FileSystem.stat(path).mtime.getTime();
 
+		#if mobile
+		Paths.loadTrace('image file "$path"');
+		if (guarded) {
+			var bytes:Bytes = null;
+			try {
+				bytes = readFileBytes(path);
+			} catch (err:Dynamic) {
+				bytes = null;
+			}
+			if (!ModGuard.validateImage(path, bytes)) return null;
+			var image:Image = null;
+			ModGuard.beginLoad(path);
+			try {
+				image = Image.fromBytes(bytes);
+			} catch (err:Dynamic) {
+				Logs.warn('Failed to load image "$id": $err');
+				image = null;
+			}
+			ModGuard.endLoad();
+			if (image == null || image.width <= 0 || image.height <= 0) {
+				ModGuard.block(path, "image could not be decoded");
+				return null;
+			}
+			return image;
+		}
+		if (!funkin.backend.utils.TextureGuard.canLoad(path, id))
+			return null;
+		var e:Image = null;
+		try {
+			e = Image.fromFile(path);
+		} catch (err:Dynamic) {
+			Logs.warn('Failed to load image "$id": $err');
+			e = null;
+		}
+		return e;
+		#else
 		var e = Image.fromFile(path);
 		return e;
+		#end
 	}
 
 	public override function getPath(id:String):String {
@@ -106,12 +204,61 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 
 	public override function exists(asset:String, type:String):Bool {
 		if(!__parseAsset(asset)) return false;
-		return FileSystem.exists(getAssetPath());
+		var path = getAssetPath();
+		if (!FileSystem.exists(path)) return false;
+		if (guarded && ModGuard.isBlocked(path)) return false;
+		return true;
 	}
 
 	private function getAssetPath() {
+		#if CASE_INSENSITIVE_MODS
+		return resolveCaseInsensitive(basePath, _parsedAsset);
+		#else
 		return '$basePath/$_parsedAsset';
+		#end
 	}
+
+	#if CASE_INSENSITIVE_MODS
+	static var __caseCache:Map<String, Map<String, String>> = [];
+
+	public static function clearCaseCache()
+		__caseCache = [];
+
+	static function getDirectoryEntries(directory:String):Map<String, String> {
+		if (__caseCache.exists(directory)) return __caseCache.get(directory);
+		var entries:Map<String, String> = null;
+		try {
+			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
+				entries = [];
+				for (entry in FileSystem.readDirectory(directory)) {
+					var lower = entry.toLowerCase();
+					if (!entries.exists(lower)) entries.set(lower, entry);
+				}
+			}
+		} catch(e) {
+			entries = null;
+		}
+		__caseCache.set(directory, entries);
+		return entries;
+	}
+
+	public static function resolveCaseInsensitive(base:String, relative:String):String {
+		var fullPath = '$base/$relative';
+		if (FileSystem.exists(fullPath)) return fullPath;
+
+		var trailingSlash = relative.endsWith("/");
+		var current = base;
+		for (part in relative.split("/")) {
+			if (part == "") continue;
+			var entries = getDirectoryEntries(current);
+			if (entries == null) return fullPath;
+			var actual = entries.get(part.toLowerCase());
+			if (actual == null) return fullPath;
+			current = '$current/$actual';
+		}
+		return trailingSlash ? current + "/" : current;
+	}
+	#end
 
 	private function __isCacheValid(cache:Map<String, Dynamic>, asset:String, isLocalCache:Bool = false) {
 		if (!editedTimes.exists(asset))
@@ -148,6 +295,30 @@ class ModsFolderLibrary extends AssetLibrary implements IModsAssetLibrary {
 			}
 		}
 		return true;
+	}
+
+	public override function list(type:String):Array<String> {
+		var result = [];
+		__listAppend(result, '');
+		return result;
+	}
+
+	function __listAppend(arr:Array<String>, folder:String) {
+		var directory = '$basePath/$folder';
+		var files:Array<String> = null;
+		try {
+			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) files = FileSystem.readDirectory(directory);
+		} catch(e) {
+			files = null;
+		}
+		if (files == null) return;
+		for(file in files) {
+			var fullPath = '$basePath/$folder/$file';
+			if (FileSystem.isDirectory(fullPath))
+				__listAppend(arr, '$folder$file/');
+			else
+				arr.push('$prefix$folder$file');
+		}
 	}
 	#end
 

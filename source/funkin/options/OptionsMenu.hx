@@ -16,12 +16,14 @@ typedef OptionCategory = {
 
 class OptionsMenu extends TreeMenu {
 	public static var mainOptions:Array<OptionCategory> = [
+		#if !mobile
 		{  // name and desc are actually the translations ids!  - Nex
 			name: 'optionsTree.controls-name',
 			desc: 'optionsTree.controls-desc',
 			suffix: '',
 			substate: funkin.options.keybinds.KeybindsOptions
 		},
+		#end
 		{
 			name: 'optionsTree.gameplay-name',
 			desc: 'optionsTree.gameplay-desc',
@@ -37,6 +39,13 @@ class OptionsMenu extends TreeMenu {
 			name: 'optionsTree.language-name',
 			desc: 'optionsTree.language-desc',
 			state: LanguageOptions
+		},
+		#end
+		#if mobile
+		{
+			name: 'optionsTree.mobile-name',
+			desc: 'optionsTree.mobile-desc',
+			state: MobileOptions
 		},
 		#end
 		{
@@ -130,7 +139,9 @@ class OptionsMenu extends TreeMenu {
 
 	override function onResize(width:Int, height:Int) {
 		super.onResize(width, height);
+		#if !mobile
 		if (!UIState.resolutionAware) return;
+		#end
 
 		updateBG();
 	}

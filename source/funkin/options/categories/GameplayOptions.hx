@@ -10,7 +10,10 @@ class GameplayOptions extends TreeMenuScreen {
 	public function new() {
 		super('optionsTree.gameplay-name', 'optionsTree.gameplay-desc', 'GameplayOptions.');
 
-		add(new Checkbox(getNameID('downscroll'), getDescID('downscroll'), 'downscroll'));
+		var touchOnly = #if mobile !funkin.mobile.ExternalInput.connected #else false #end;
+		var downscrollOption = new Checkbox(getNameID('downscroll'), getDescID('downscroll'), 'downscroll');
+		downscrollOption.locked = touchOnly;
+		add(downscrollOption);
 		add(new Checkbox(getNameID('ghostTapping'), getDescID('ghostTapping'), 'ghostTapping'));
 		add(new Checkbox(getNameID('naughtyness'), getDescID('naughtyness'), 'naughtyness'));
 		add(new Checkbox(getNameID('camZoomOnBeat'), getDescID('camZoomOnBeat'), 'camZoomOnBeat'));

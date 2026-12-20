@@ -7,6 +7,8 @@
 		package="com.chezzarcat.dustin"
 		version="1.0.1" company="ChezzarCat" />
 
+	<app title="FNF: Dustin'" if="mobile"/>
+
 	<define name="DUSTIN_CUSTOM_BUILD"/>
 
 	<!--
@@ -52,7 +54,7 @@
 	<!-- _________________________________ Engine Settings _______________________________ -->
 
 	<!-- Comment this out to disable updates !-->
-	<define name="UPDATE_CHECKING" unless="web || hl || neko"/>
+	<define name="UPDATE_CHECKING" if="desktop" unless="hl || neko"/>
 
 	<!-- Comment this out to disable Discord RPC !-->
 	<section if="cpp">
@@ -78,6 +80,10 @@
 
 	<!-- Comment this out to disable multithreading !-->
 	<haxedef name="ALLOW_MULTITHREADING" unless="web || flash" />
+
+	<haxedef name="CASE_INSENSITIVE_MODS" if="mobile || linux"/>
+
+	<haxedef name="NO_STORAGE" if="mobile"/>
 
 	<!-- Comment this out to disable mods folder !-->
 	<haxedef name="MOD_SUPPORT" unless="web"/>
@@ -105,7 +111,7 @@
 
 	<!-- Comment this out to disable video cutscene support, in case of compilation errors. !-->
 	<section if="cpp">
-		<define name="VIDEO_CUTSCENES" if="desktop || android" />
+		<define name="VIDEO_CUTSCENES" if="desktop || mobile" />
 	</section>
 
 	<!-- Comment this out to disable commit number on FPS -->
@@ -139,6 +145,12 @@
 	<haxelib name="hxdiscord_rpc" if="DISCORD_RPC"/>
 	<haxelib name="markdown" />
 	<haxelib name="hxcpp-debug-server" if="TEST_BUILD debug" />
+	<haxelib name="android-manager" if="android"/>
+
+	<section if="android">
+		<architecture exclude="armv7"/>
+		<config:android permission="android.permission.VIBRATE"/>
+	</section>
 
 	<!-- _____________________________ Path Settings ____________________________ -->
 
@@ -194,19 +206,20 @@
 	<!-- _________________________________ Custom _______________________________ -->
 
 	<!--Place custom nodes like icons here (higher priority to override the HaxeFlixel icon)-->
-	<icon path="art/icon16.png" size='16'/>
-	<icon path="art/icon32.png" size='24'/>
-	<icon path="art/icon32.png" size='32'/>
-	<icon path="art/icon64.png" size='40'/>
-	<icon path="art/icon64.png" size='48'/>
-	<icon path="art/icon64.png" size='64'/>
-	<icon path="art/iconOG.png" size='96' />
-	<icon path="art/iconOG.png" size='128' />
-	<icon path="art/iconOG.png" size='196' />
-	<icon path="art/iconOG.png" size='256' />
-	<icon path="art/iconOG.png" size='512' />
-	<icon path="art/iconOG.png" size='768' />
-	<icon path="art/iconOG.png" size='1024' />
+	<icon path="art/icon16.png" size='16' unless="mobile"/>
+	<icon path="art/icon32.png" size='24' unless="mobile"/>
+	<icon path="art/icon32.png" size='32' unless="mobile"/>
+	<icon path="art/icon64.png" size='40' unless="mobile"/>
+	<icon path="art/icon64.png" size='48' unless="mobile"/>
+	<icon path="art/icon64.png" size='64' unless="mobile"/>
+	<icon path="art/iconOG.png" size='96' unless="mobile"/>
+	<icon path="art/iconOG.png" size='128' unless="mobile"/>
+	<icon path="art/iconOG.png" size='196' unless="mobile"/>
+	<icon path="art/iconOG.png" size='256' unless="mobile"/>
+	<icon path="art/iconOG.png" size='512' unless="mobile"/>
+	<icon path="art/iconOG.png" size='768' unless="mobile"/>
+	<icon path="art/iconOG.png" size='1024' unless="mobile"/>
+	<icon path="art/iconOG.png" if="mobile"/>
 
 	<!-- _________________________________ Additional stuff _______________________________ -->
 

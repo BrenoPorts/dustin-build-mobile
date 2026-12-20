@@ -8,6 +8,7 @@ import funkin.backend.scripting.events.menu.MenuChangeEvent;
 import funkin.backend.scripting.events.menu.freeplay.*;
 import funkin.backend.system.Conductor;
 import funkin.game.HealthIcon;
+import funkin.mobile.TouchUtil;
 import funkin.savedata.FunkinSave;
 
 using StringTools;
@@ -146,6 +147,8 @@ class FreeplayState extends MusicBeatState
 		grpSongs = new FlxTypedGroup<Alphabet>();
 		add(grpSongs);
 
+		TouchUtil.stepSize = 110;
+
 		for (i in 0...songs.length)
 		{
 			var songText:Alphabet = new Alphabet(0, (70 * i) + 30, songs[i].displayName, "bold");
@@ -187,6 +190,11 @@ class FreeplayState extends MusicBeatState
 		changeCoopMode(0, true);
 
 		interpColor = new FlxInterpolateColor(bg.color);
+
+		addBackButton();
+		#if mobile
+		if (mobileBackButton != null) mobileBackButton.alpha = 0.3;
+		#end
 	}
 
 	#if PRELOAD_ALL
@@ -236,11 +244,27 @@ class FreeplayState extends MusicBeatState
 		if (Math.abs(lerpScore - intendedScore) <= 10)
 			lerpScore = intendedScore;
 
+		var selectedAnotherSong:Bool = false;
+		var tappedSelectedSong:Bool = false;
 		if (canSelect) {
-			changeSelection((controls.UP_P ? -1 : 0) + (controls.DOWN_P ? 1 : 0) - FlxG.mouse.wheel);
-			changeDiff((controls.LEFT_P ? -1 : 0) + (controls.RIGHT_P ? 1 : 0));
-			changeCoopMode((controls.CHANGE_MODE ? 1 : 0)); // TODO: make this configurable
-			// putting it before so that its actually smooth
+			changeSelection((controls.UP_P ? -1 : 0) + (controls.DOWN_P ? 1 : 0) - FlxG.mouse.wheel + TouchUtil.verticalScroll);
+			changeDiff((controls.LEFT_P ? -1 : 0) + (controls.RIGHT_P ? 1 : 0) + (TouchUtil.swipeLeft ? -1 : 0) + (TouchUtil.swipeRight ? 1 : 0));
+			changeCoopMode((controls.CHANGE_MODE || TouchUtil.tappedOn(coopText) ? 1 : 0));
+
+			if (TouchUtil.tappedOn(diffText)) {
+				changeDiff(TouchUtil.tappedLeftHalf(diffText) ? -1 : 1);
+				selectedAnotherSong = true;
+			}
+
+			if (grpSongs != null && !selectedAnotherSong && !TouchUtil.overlaps(scoreBG)) {
+				var index = TouchUtil.tappedRow(grpSongs.members, null, 12);
+				if (index >= 0) {
+					if (index == curSelected) tappedSelectedSong = true;
+					else changeSelection(index - curSelected);
+					selectedAnotherSong = index != curSelected || tappedSelectedSong;
+				}
+			}
+
 			updateOptionsAlpha();
 		}
 
@@ -295,7 +319,7 @@ class FreeplayState extends MusicBeatState
 		#end
 
 
-		if (controls.BACK)
+		if (controls.BACK || mobileBackPressed)
 		{
 			CoolUtil.playMenuSFX(CANCEL, 0.7);
 			FlxG.switchState(new MainMenuState());
@@ -306,7 +330,7 @@ class FreeplayState extends MusicBeatState
 			convertChart();
 		#end
 
-		if (controls.ACCEPT #if PRELOAD_ALL && !dontPlaySongThisFrame #end)
+		if ((controls.ACCEPT || (canSelect && tappedSelectedSong)) #if PRELOAD_ALL && !dontPlaySongThisFrame #end)
 			select();
 	}
 

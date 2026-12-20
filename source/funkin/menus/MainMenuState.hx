@@ -8,6 +8,9 @@ import funkin.backend.scripting.events.menu.MenuChangeEvent;
 import funkin.backend.scripting.events.NameEvent;
 import funkin.menus.credits.CreditsMain;
 import funkin.options.OptionsMenu;
+import flixel.graphics.frames.FlxFramesCollection;
+import funkin.mobile.MobileButton;
+import funkin.mobile.TouchUtil;
 import lime.app.Application;
 
 using StringTools;
@@ -27,10 +30,18 @@ class MainMenuState extends MusicBeatState
 
 	var devModeWarning:FunkinText;
 
-	public var canAccessDebugMenus:Bool = !Flags.DISABLE_EDITORS;
+	#if (mobile && MOD_SUPPORT)
+	var modsButton:MobileButton;
+	#end
+	#if mobile
+	#end
+
+	public var canAccessDebugMenus:Bool = #if mobile false #else !Flags.DISABLE_EDITORS #end;
 
 	override function create()
 	{
+		if (optionShit.length == 0)
+			optionShit = getDefaultMenuItems();
 
 		super.create();
 
@@ -57,16 +68,14 @@ class MainMenuState extends MusicBeatState
 			bg.antialiasing = true;
 		}
 
+		#if mobile Logs.trace('[MainMenu] Background ready, items: ${optionShit.join(", ")}', VERBOSE); #end
+
 		menuItems = new FlxTypedGroup<FlxSprite>();
 		add(menuItems);
 
 		for (i=>option in optionShit)
 		{
-			var menuItem:FlxSprite = new FlxSprite(0, 60 + (i * 160));
-			menuItem.frames = Paths.getFrames('menus/mainmenu/${option}');
-			menuItem.animation.addByPrefix('idle', option + " basic", 24);
-			menuItem.animation.addByPrefix('selected', option + " white", 24);
-			menuItem.animation.play('idle');
+			var menuItem:FlxSprite = createMenuItem(option, 60 + (i * 160));
 			menuItem.ID = i;
 			menuItem.screenCenter(X);
 			menuItems.add(menuItem);
@@ -74,25 +83,36 @@ class MainMenuState extends MusicBeatState
 			menuItem.antialiasing = true;
 		}
 
+		#if mobile Logs.trace('[MainMenu] Menu items ready', VERBOSE); #end
+
 		FlxG.camera.follow(camFollow, null, 0.06);
 
 		versionText = new FunkinText(5, FlxG.height - 2, 0, [
 			Flags.VERSION_MESSAGE,
 			TU.translate("mainMenu.commit", [Flags.COMMIT_NUMBER, Flags.COMMIT_HASH]),
+			#if !mobile
 			TU.translate("mainMenu.openMods", [controls.getKeyName(SWITCHMOD)]),
+			#end
 			''
 		].join('\n'));
 		versionText.y -= versionText.height;
+		#if mobile Logs.trace('[MainMenu] Version text ready', VERBOSE); #end
 		versionText.scrollFactor.set();
 		add(versionText);
 
 		changeItem();
 
-		devModeWarning = new FunkinText(0, FlxG.height - 50, 1280, "You have to enable DEVELOPER MODE in the miscellaneous settings!", 24);
+		devModeWarning = new FunkinText(0, FlxG.height - 50, FlxG.width, "You have to enable DEVELOPER MODE in the miscellaneous settings!", 24);
 		devModeWarning.alignment = CENTER;
 		add(devModeWarning);
 		devModeWarning.scrollFactor.set();
 		devModeWarning.alpha = 0;
+
+		addBackButton();
+
+		#if (mobile && MOD_SUPPORT)
+		add(modsButton = MobileButton.createMods(createMobileCamera()));
+		#end
 	}
 
 	var selectedSomethin:Bool = false;
@@ -101,7 +121,7 @@ class MainMenuState extends MusicBeatState
 
 	override function update(elapsed:Float)
 	{
-		if (FlxG.sound.music.volume < 0.8)
+		if (FlxG.sound.music != null && FlxG.sound.music.volume < 0.8)
 			FlxG.sound.music.volume += 0.5 * elapsed;
 
 		if (!selectedSomethin)
@@ -120,7 +140,7 @@ class MainMenuState extends MusicBeatState
 				}
 				*/
 			}
-			if (!Options.devMode && FlxG.keys.justPressed.SEVEN) {
+			if (canAccessDebugMenus && !Options.devMode && FlxG.keys.justPressed.SEVEN) {
 				FlxG.sound.play(Paths.sound(Flags.DEFAULT_EDITOR_DELETE_SOUND));
 				if (devModeCount++ == 2) {
 					FlxTween.tween(devModeWarning, {alpha: 1}, 0.4);
@@ -139,11 +159,11 @@ class MainMenuState extends MusicBeatState
 			if (upP || downP || scroll != 0)  // like this we wont break mods that expect a 0 change event when calling sometimes  - Nex
 				changeItem((upP ? -1 : 0) + (downP ? 1 : 0) - scroll);
 
-			if (controls.BACK)
+			if (controls.BACK || mobileBackPressed)
 				FlxG.switchState(new TitleState());
 
 			#if MOD_SUPPORT
-			if (controls.SWITCHMOD) {
+			if (controls.SWITCHMOD || TouchUtil.tappedOn(versionText) #if (mobile) || (modsButton != null && modsButton.justPressed) #end) {
 				openSubState(new ModSwitchMenu());
 				persistentUpdate = false;
 				persistentDraw = true;
@@ -152,6 +172,18 @@ class MainMenuState extends MusicBeatState
 
 			if (controls.ACCEPT)
 				selectItem();
+
+			if (menuItems != null && !selectedSomethin && !MobileButton.isBlocking() && !TouchUtil.overlaps(versionText)) {
+				if (TouchUtil.justPressed) {
+					var pressed = TouchUtil.pickRow(menuItems.members, null, 10);
+					if (pressed >= 0 && pressed != curSelected) changeItem(pressed - curSelected);
+				}
+				var index = TouchUtil.tappedRow(menuItems.members, null, 10);
+				if (index >= 0) {
+					if (curSelected != index) changeItem(index - curSelected);
+					selectItem();
+				}
+			}
 		}
 
 		super.update(elapsed);
@@ -173,6 +205,7 @@ class MainMenuState extends MusicBeatState
 	}
 
 	function selectItem() {
+		if (menuItems == null || menuItems.length == 0 || menuItems.members[curSelected] == null) return;
 		selectedSomethin = true;
 		CoolUtil.playMenuSFX(CONFIRM);
 
@@ -193,8 +226,79 @@ class MainMenuState extends MusicBeatState
 			}
 		});
 	}
+	function getDefaultMenuItems():Array<String>
+	{
+		var items:Array<String> = [];
+		try {
+			var text:String = Paths.assetsTree.getSpecificAsset(Paths.txt("config/menuItems"), "TEXT", funkin.backend.assets.AssetSource.SOURCE);
+			if (text != null)
+				for (line in text.split("\n")) {
+					var trim = line.trim();
+					if (trim != "" && !trim.startsWith("#")) items.push(trim);
+				}
+		} catch (e:Dynamic) {}
+		if (items.length == 0) items = ["story mode", "freeplay", "credits", "options"];
+		return items;
+	}
+
+	function createMenuItem(option:String, y:Float):FlxSprite
+	{
+		var frames:FlxFramesCollection = null;
+		#if mobile Logs.trace('[MainMenu] Loading item "$option"', VERBOSE); Paths.traceLoading = true; #end
+		try {
+			frames = Paths.getFrames('menus/mainmenu/${option}');
+		} catch (e:Dynamic) {
+			#if mobile Logs.trace('[MainMenu] Item "$option" failed: $e', WARNING); #end
+			frames = null;
+		}
+		#if mobile Paths.traceLoading = false; #end
+		#if mobile Logs.trace('[MainMenu] Item "$option" mod frames: ' + (frames == null ? "none" : '${frames.frames.length}'), VERBOSE); #end
+		if (!hasPrefix(frames, option + " basic"))
+		{
+			var baseFrames = loadBaseFrames(option);
+			if (baseFrames != null) frames = baseFrames;
+		}
+
+		if (hasPrefix(frames, option + " basic"))
+		{
+			var menuItem:FlxSprite = new FlxSprite(0, y);
+			menuItem.frames = frames;
+			menuItem.animation.addByPrefix('idle', option + " basic", 24);
+			menuItem.animation.addByPrefix('selected', option + " white", 24);
+			menuItem.animation.play('idle');
+			return menuItem;
+		}
+
+		Logs.trace('Missing main menu sprite for "$option", using text instead', WARNING);
+		return new Alphabet(0, y, option.toUpperCase(), "bold");
+	}
+
+	function hasPrefix(frames:FlxFramesCollection, prefix:String):Bool
+	{
+		if (frames == null || frames.frames == null) return false;
+		for (frame in frames.frames)
+			if (frame != null && frame.name != null && frame.name.startsWith(prefix))
+				return true;
+		return false;
+	}
+
+	function loadBaseFrames(option:String):FlxFramesCollection
+	{
+		try {
+			var path = 'assets/images/menus/mainmenu/$option';
+			var image:lime.graphics.Image = Paths.assetsTree.getSpecificAsset('$path.png', "IMAGE", funkin.backend.assets.AssetSource.SOURCE);
+			var xml:String = Paths.assetsTree.getSpecificAsset('$path.xml', "TEXT", funkin.backend.assets.AssetSource.SOURCE);
+			if (image == null || xml == null) return null;
+			var graphic = flixel.graphics.FlxGraphic.fromBitmapData(openfl.display.BitmapData.fromImage(image), false, 'mainmenu-base-$option');
+			return flixel.graphics.frames.FlxAtlasFrames.fromSparrow(graphic, xml);
+		} catch (e:Dynamic) {
+			return null;
+		}
+	}
+
 	function changeItem(huh:Int = 0)
 	{
+		if (menuItems == null || menuItems.length == 0) return;
 		var event = event("onChangeItem", EventManager.get(MenuChangeEvent).recycle(curSelected, FlxMath.wrap(curSelected + huh, 0, menuItems.length-1), huh, huh != 0));
 		if (event.cancelled) return;
 
@@ -205,11 +309,13 @@ class MainMenuState extends MusicBeatState
 
 		menuItems.forEach(function(spr:FlxSprite)
 		{
-			spr.animation.play('idle');
+			if (spr.animation.exists('idle')) spr.animation.play('idle');
+			else spr.alpha = 0.6;
 
 			if (spr.ID == curSelected)
 			{
-				spr.animation.play('selected');
+				if (spr.animation.exists('selected')) spr.animation.play('selected');
+				else spr.alpha = 1;
 				var mid = spr.getGraphicMidpoint();
 				camFollow.setPosition(mid.x, mid.y);
 				mid.put();

@@ -21,6 +21,9 @@
 		<str id="optionsTree.language-name">Language</str>
 		<str id="optionsTree.language-desc">Change the language that the engine uses.</str>
 
+		<str id="optionsTree.mobile-name">Mobile Options</str>
+		<str id="optionsTree.mobile-desc">Change mobile options such as haptics.</str>
+
 		<str id="optionsTree.miscellaneous-name">Miscellaneous</str>
 		<str id="optionsTree.miscellaneous-desc">Use this menu to reset save data or engine settings.</str>
 
@@ -137,6 +140,13 @@
 	<group name="LanguageOptions" prefix="LanguageOptions.">
 		<str id="language-name">Language</str>
 		<str id="language-desc">Language by {0} (Version: {1})</str>
+	</group>
+
+	<group name="MobileOptions" prefix="MobileOptions.">
+		<str id="hapticsMode-name">Haptics</str>
+		<str id="hapticsMode-desc">When the device vibrates. None turns it off, Only Notes vibrates when you hit or miss a note and when you die, All also vibrates in menus.</str>
+		<str id="hapticsIntensity-name">Haptics Intensity</str>
+		<str id="hapticsIntensity-desc">How strong the vibration is, from 0.1 to 5.0. Above 1.0 the vibration also lasts longer. Some devices only support one strength.</str>
 	</group>
 
 	<group name="MiscOptions" prefix="MiscOptions.">
