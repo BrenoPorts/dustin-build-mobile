@@ -106,9 +106,20 @@ class ModsFolder {
 	public static function getEmbeddedModsList():Array<String> {
 		if (__embeddedMods != null) return __embeddedMods;
 		__embeddedMods = [];
+		var ids:Array<String> = [];
 		try {
-			for (id in lime.utils.Assets.list()) {
-				if (!id.startsWith("mods/")) continue;
+			if (Paths.assetsTree != null && Paths.assetsTree.base != null)
+				ids = Paths.assetsTree.base.list(null);
+		} catch (e:Dynamic) {}
+		if (ids == null || ids.length == 0) {
+			try {
+				var library = lime.utils.Assets.getLibrary("default");
+				if (library != null) ids = library.list(null);
+			} catch (e:Dynamic) {}
+		}
+		try {
+			for (id in ids) {
+				if (id == null || !id.startsWith("mods/")) continue;
 				var slash = id.indexOf("/", 5);
 				if (slash < 0) continue;
 				var name = id.substring(5, slash);

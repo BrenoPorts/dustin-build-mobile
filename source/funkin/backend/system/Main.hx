@@ -193,6 +193,7 @@ class Main extends Sprite
 	function initMobile() {
 		FlxG.signals.preStateCreate.add((state) -> {
 			if (state != null) Logs.trace('Creating state: ' + Type.getClassName(Type.getClass(state)), VERBOSE);
+			FunkinRatioScaleMode.updateForState(state);
 		});
 		applyImmersive();
 		updateMobileFramerateScale();

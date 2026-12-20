@@ -81,8 +81,22 @@ class FunkinRatioScaleMode extends RatioScaleMode {
 	static inline function isFullCamera(camera:flixel.FlxCamera, oldWidth:Int, oldHeight:Int):Bool
 		return camera.x == 0 && camera.y == 0 && ((camera.width == oldWidth && camera.height == oldHeight) || (camera.width == FlxG.initialWidth && camera.height == FlxG.initialHeight));
 
-	public static inline function isFullScreenStyle():Bool
-		return #if mobile true #else false #end;
+	public static var fillGameplay:Bool = true;
+
+	static var __fill:Bool = false;
+
+	public static function isFullScreenStyle():Bool
+		return #if mobile __fill #else false #end;
+
+	public static function updateForState(state:flixel.FlxState) {
+		#if mobile
+		var fill = fillGameplay && state != null && (state is funkin.game.PlayState);
+		if (fill == __fill) return;
+		__fill = fill;
+		@:privateAccess
+		if (FlxG.game != null) FlxG.game.onResize(null);
+		#end
+	}
 
 	public static function refresh() {
 		@:privateAccess
