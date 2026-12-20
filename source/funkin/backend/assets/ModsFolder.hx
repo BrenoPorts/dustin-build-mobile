@@ -101,6 +101,7 @@ class ModsFolder {
 
 	#if NO_STORAGE
 	static var __embeddedMods:Array<String> = null;
+	static var __embeddedModRoots:Array<String> = [];
 
 	public static function getEmbeddedModsList():Array<String> {
 		if (__embeddedMods != null) return __embeddedMods;
@@ -112,16 +113,47 @@ class ModsFolder {
 				if (slash < 0) continue;
 				var name = id.substring(5, slash);
 				if (!__embeddedMods.contains(name)) __embeddedMods.push(name);
+				var rest = id.substr(slash + 1);
+				if (!__embeddedModRoots.contains(name) && (rest.startsWith("data/") || rest.startsWith("songs/")))
+					__embeddedModRoots.push(name);
 			}
 		} catch (e:Dynamic) {}
+		__embeddedMods.sort((a, b) -> Reflect.compare(a.toLowerCase(), b.toLowerCase()));
 		return __embeddedMods;
 	}
 	#end
+
+	public static function isModFolder(mod:String):Bool {
+		if (mod == null || mod.length == 0) return false;
+		#if NO_STORAGE
+		if (getEmbeddedModsList().contains(mod)) return __embeddedModRoots.contains(mod);
+		#end
+		#if MOD_SUPPORT
+		var root = modsPath + mod + "/";
+		if (FileSystem.isDirectory(modsPath + mod))
+			return FileSystem.isDirectory(root + "data") || FileSystem.isDirectory(root + "songs");
+		return FileSystem.exists(modsPath + mod + ".zip");
+		#else
+		return false;
+		#end
+	}
+
+	public static function detectMod():String {
+		#if MOD_SUPPORT
+		var mods = getModsList();
+		for (mod in mods)
+			if (isModFolder(mod))
+				return mod;
+		if (mods.length > 0) return mods[0];
+		#end
+		return null;
+	}
 
 	public static function getModsList():Array<String> {
 		var mods:Array<String> = [];
 		#if (MOD_SUPPORT && NO_STORAGE)
 		for (mod in getEmbeddedModsList()) mods.push(mod);
+		return mods;
 		#end
 		#if MOD_SUPPORT
 		if (!FileSystem.exists(modsPath)) {

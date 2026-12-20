@@ -125,6 +125,10 @@ class Script extends FlxBasic implements IFlxDestroyable {
 		#if NO_STORAGE
 		redirects["sys.FileSystem"] = "funkin.backend.utils.EmbeddedFileSystem";
 		#end
+		#if (mobile && VIDEO_CUTSCENES)
+		redirects["hxvlc.flixel.FlxVideoSprite"] = "funkin.backend.system.video.FunkinVideoSprite";
+		redirects["hxvlc.openfl.Video"] = "funkin.backend.system.video.FunkinVideo";
+		#end
 
 		// Events
 		final events = "funkin.backend.scripting.events.";

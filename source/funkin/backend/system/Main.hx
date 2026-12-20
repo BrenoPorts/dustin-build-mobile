@@ -29,7 +29,7 @@ class Main extends Sprite
 {
 	public static var instance:Main;
 
-	public static var modToLoad:String = "dustin";
+	public static var modToLoad:String = null;
 	public static var forceGPUOnlyBitmapsOff:Bool = #if desktop false #else true #end;
 	public static var noTerminalColor:Bool = false;
 	public static var verbose:Bool = false;
@@ -176,8 +176,12 @@ class Main extends Sprite
 
 		ModsFolder.init();
 		#if MOD_SUPPORT
-		if (FileSystem.exists("mods/autoload.txt"))
+		#if !NO_STORAGE
+		if (modToLoad == null && FileSystem.exists("mods/autoload.txt"))
 			modToLoad = File.getContent("mods/autoload.txt").trim();
+		#end
+		if (modToLoad == null || modToLoad.length == 0 || !ModsFolder.getModsList().contains(modToLoad))
+			modToLoad = ModsFolder.detectMod();
 
 		ModsFolder.switchMod(modToLoad.getDefault(Options.lastLoadedMod));
 		#end
