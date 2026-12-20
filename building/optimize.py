@@ -1,9 +1,14 @@
 import argparse
+import fnmatch
 import hashlib
 import io
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ElementTree
 from concurrent.futures import ProcessPoolExecutor
 
@@ -17,8 +22,22 @@ try:
 except ImportError:
     oxipng = None
 
+try:
+    import imagequant
+except ImportError:
+    imagequant = None
+
 SKIP_DIRS = {".git", ".haxelib", "export", "node_modules"}
 JUNK_FILES = {".ds_store", "thumbs.db", "desktop.ini"}
+JUNK_EXTENSIONS = {".psd", ".fla", ".xfl", ".ase", ".aseprite", ".kra", ".xcf", ".sai", ".blend", ".blend1", ".flp", ".mmpz", ".bak", ".tmp", ".orig"}
+DEFAULT_KEEP = ["*lut*", "*mask*", "*gradient*", "*palette*", "*noise*", "*dither*"]
+KINDS = ("png", "jpg", "json", "xml", "shader", "ogg", "video", "junk")
+MEDIA_KINDS = {"ogg", "video"}
+
+PNGQUANT = shutil.which("pngquant")
+JPEGTRAN = shutil.which("jpegtran")
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
 
 
 def file_hash(path):
@@ -36,80 +55,115 @@ def format_size(size):
         size /= 1024
 
 
-def pixels_of(image):
-    return image.convert("RGBA").tobytes()
+def read(path):
+    with open(path, "rb") as file:
+        return file.read()
 
 
-def to_palette(image):
+def run(command, data=None):
+    result = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return result.returncode, result.stdout
+
+
+def kept(path, keep):
+    name = path.replace("\\", "/").lower()
+    return any(fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(os.path.basename(name), pattern) for pattern in keep)
+
+
+def visible_pixels(image):
     rgba = image.convert("RGBA")
-    colors = rgba.getcolors(256)
-    if colors is None:
-        return None
-    palette = [color for _, color in colors]
-    index = {color: i for i, color in enumerate(palette)}
-    result = Image.new("P", rgba.size)
-    raw = rgba.tobytes()
-    result.putdata([index[tuple(raw[i:i + 4])] for i in range(0, len(raw), 4)])
-    flat = []
-    for r, g, b, _ in palette:
-        flat.extend((r, g, b))
-    result.putpalette(flat)
-    alphas = bytes(a for _, _, _, a in palette)
-    if any(a != 255 for a in alphas):
-        result.info["transparency"] = alphas
-    return result
+    return rgba.getchannel("A").tobytes() + rgba.convert("RGBa").tobytes()
 
 
 def encode_png(image):
     buffer = io.BytesIO()
-    params = {"optimize": True}
+    params = {"compress_level": 1}
     if image.mode == "P" and "transparency" in image.info:
         params["transparency"] = image.info["transparency"]
     image.save(buffer, "PNG", **params)
     return buffer.getvalue()
 
 
-def oxipng_pass(data, level):
+def oxipng_pass(data, options):
     if oxipng is None:
         return data
+    params = {"level": options["level"], "strip": oxipng.StripChunks.safe(), "optimize_alpha": True}
+    if options["zopfli"]:
+        params["deflate"] = oxipng.Deflaters.zopfli(15)
     try:
-        return oxipng.optimize_from_memory(data, level=level, strip=oxipng.StripChunks.safe())
+        return oxipng.optimize_from_memory(data, **params)
     except Exception:
         return data
 
 
-def optimize_png(path, palette, level):
-    with open(path, "rb") as file:
-        original = file.read()
+def quality_range(text):
+    low, _, high = text.partition("-")
+    low = int(low or 0)
+    return low, int(high or 100)
+
+
+def pngquant_pass(source, data, options):
+    low, high = quality_range(options["png_quality"])
+    if imagequant is not None:
+        try:
+            quantized = imagequant.quantize_pil_image(source.convert("RGBA"), dithering_level=1.0, max_colors=256, min_quality=low, max_quality=high)
+            return encode_png(quantized)
+        except RuntimeError:
+            return None
+    if PNGQUANT is None:
+        return None
+    code, output = run([PNGQUANT, "--quality", f"{low}-{high}", "--speed", "1", "--strip", "--skip-if-larger", "-"], data)
+    if code != 0 or not output:
+        return None
+    return output
+
+
+def optimize_png(path, options):
+    original = read(path)
     with Image.open(io.BytesIO(original)) as source:
         source.load()
-        reference = pixels_of(source)
-        candidates = [source]
-        if source.mode in ("RGBA", "LA") and source.getchannel("A").getextrema() == (255, 255):
-            candidates.append(source.convert("RGB"))
-        if palette and source.mode != "P":
-            paletted = to_palette(source)
-            if paletted is not None:
-                candidates.append(paletted)
-        best = original
-        for candidate in candidates:
-            try:
-                data = oxipng_pass(encode_png(candidate), level)
-            except (OSError, ValueError):
-                continue
-            if len(data) >= len(best):
-                continue
-            with Image.open(io.BytesIO(data)) as check:
-                check.load()
-                if pixels_of(check) != reference:
-                    continue
-            best = data
+        if options["lossy"] and not kept(path, options["keep"]):
+            quantized = pngquant_pass(source, original, options)
+            if quantized is not None:
+                quantized = oxipng_pass(quantized, options)
+                if len(quantized) < len(original) * options["min_gain"]:
+                    return original, quantized
+        reference = visible_pixels(source)
+    data = oxipng_pass(original, options)
+    if len(data) >= len(original):
+        return original, original
+    with Image.open(io.BytesIO(data)) as check:
+        check.load()
+        if visible_pixels(check) != reference:
+            return original, original
+    return original, data
+
+
+def optimize_jpg(path, options):
+    original = read(path)
+    best = original
+    if JPEGTRAN is not None:
+        code, output = run([JPEGTRAN, "-copy", "none", "-optimize", "-progressive"], original)
+        if code == 0 and output and len(output) < len(best):
+            best = output
+    if options["lossy"] and Image is not None and not kept(path, options["keep"]):
+        with Image.open(io.BytesIO(original)) as source:
+            source.load()
+            image = source.convert("RGB") if source.mode not in ("RGB", "L") else source
+            buffer = io.BytesIO()
+            image.save(buffer, "JPEG", quality=options["jpg_quality"], optimize=True, progressive=True, subsampling="4:2:0")
+            data = buffer.getvalue()
+            if JPEGTRAN is not None:
+                code, output = run([JPEGTRAN, "-copy", "none", "-optimize", "-progressive"], data)
+                if code == 0 and output and len(output) < len(data):
+                    data = output
+            if len(data) < len(best) * options["min_gain"]:
+                best = data
     return original, best
 
 
-def optimize_json(path):
-    with open(path, "rb") as file:
-        original = file.read()
+def optimize_json(path, options):
+    original = read(path)
     try:
         data = json.loads(original.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -130,9 +184,8 @@ def strip_layout_whitespace(element):
         strip_layout_whitespace(child)
 
 
-def optimize_xml(path):
-    with open(path, "rb") as file:
-        original = file.read()
+def optimize_xml(path, options):
+    original = read(path)
     if b"xmlns" in original or b"<!DOCTYPE" in original or b"<![CDATA[" in original:
         return original, original
     try:
@@ -154,25 +207,124 @@ def optimize_xml(path):
     return original, minified
 
 
+SHADER_TOKENS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+
+
+def optimize_shader(path, options):
+    original = read(path)
+    try:
+        text = original.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return original, original
+    stripped = SHADER_TOKENS.sub(lambda match: match.group(0) if match.group(0).startswith('"') else (" " if match.group(0).startswith("/*") else ""), text)
+    lines = []
+    for line in stripped.splitlines():
+        line = line.strip()
+        if line:
+            lines.append(line)
+    result = ("\n".join(lines) + "\n").encode("utf-8")
+    return original, result
+
+
+def probe(path):
+    if FFPROBE is None:
+        return {}
+    code, output = run([FFPROBE, "-v", "error", "-show_entries", "format=bit_rate:stream=codec_type,codec_name,bit_rate,height,width", "-of", "json", path])
+    if code != 0:
+        return {}
+    try:
+        return json.loads(output.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+
+
+def stream_bitrate(info, kind):
+    for stream in info.get("streams", []):
+        if stream.get("codec_type") == kind and stream.get("bit_rate"):
+            return int(stream["bit_rate"])
+    if info.get("format", {}).get("bit_rate"):
+        return int(info["format"]["bit_rate"])
+    return 0
+
+
+def encode_media(path, command_for):
+    extension = os.path.splitext(path)[1]
+    handle, temp = tempfile.mkstemp(suffix=extension)
+    os.close(handle)
+    try:
+        code, _ = run([FFMPEG, "-v", "error", "-nostdin", "-y", "-i", path] + command_for(temp))
+        if code != 0 or not os.path.isfile(temp) or os.path.getsize(temp) == 0:
+            return None
+        return read(temp)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def optimize_ogg(path, options):
+    original = read(path)
+    if FFMPEG is None or not options["lossy"] or kept(path, options["keep"]):
+        return original, original
+    info = probe(path)
+    bitrate = stream_bitrate(info, "audio")
+    if bitrate and bitrate <= options["ogg_skip_bitrate"]:
+        return original, original
+    data = encode_media(path, lambda out: ["-map", "0:a:0", "-c:a", "libvorbis", "-q:a", str(options["ogg_quality"]), "-map_metadata", "-1", out])
+    if data is None or len(data) >= len(original) * options["min_gain"]:
+        return original, original
+    return original, data
+
+
+def optimize_video(path, options):
+    original = read(path)
+    if FFMPEG is None or not options["lossy"] or kept(path, options["keep"]):
+        return original, original
+    height = options["video_height"]
+    container = []
+    if path.lower().endswith(".mp4"):
+        container = ["-movflags", "+faststart"]
+
+    def command(out):
+        return [
+            "-map", "0:v:0", "-map", "0:a?",
+            "-c:v", "libx264", "-preset", options["video_preset"], "-crf", str(options["video_crf"]),
+            "-pix_fmt", "yuv420p", "-profile:v", "high",
+            "-vf", f"scale=-2:'min({height},ih)':flags=lanczos",
+            "-c:a", "aac", "-b:a", options["video_audio_bitrate"],
+            "-map_metadata", "-1",
+        ] + container + [out]
+
+    data = encode_media(path, command)
+    if data is None or len(data) >= len(original) * options["min_gain"]:
+        return original, original
+    return original, data
+
+
+HANDLERS = {
+    "png": optimize_png,
+    "jpg": optimize_jpg,
+    "json": optimize_json,
+    "xml": optimize_xml,
+    "shader": optimize_shader,
+    "ogg": optimize_ogg,
+    "video": optimize_video,
+}
+
+
 def process(task):
-    path, kind, palette, level, dry_run = task
+    path, kind, options = task
     try:
         if kind == "junk":
             size = os.path.getsize(path)
-            if not dry_run:
+            if not options["dry_run"]:
                 os.remove(path)
             return path, kind, size, 0, None
-        if kind == "png":
-            original, optimized = optimize_png(path, palette, level)
-        elif kind == "json":
-            original, optimized = optimize_json(path)
-        else:
-            original, optimized = optimize_xml(path)
+        original, optimized = HANDLERS[kind](path, options)
     except Exception as error:
         return path, kind, 0, 0, str(error)
     if len(optimized) >= len(original):
         return path, kind, len(original), len(original), None
-    if not dry_run:
+    if not options["dry_run"]:
         temp = path + ".tmp"
         with open(temp, "wb") as file:
             file.write(optimized)
@@ -192,48 +344,89 @@ def collect(roots):
 
 
 def kind_of(path, kinds):
-    if "junk" in kinds and os.path.basename(path).lower() in JUNK_FILES:
+    name = os.path.basename(path).lower()
+    extension = os.path.splitext(name)[1]
+    if "junk" in kinds and (name in JUNK_FILES or extension in JUNK_EXTENSIONS):
         return "junk"
-    extension = os.path.splitext(path)[1].lower()
-    if extension == ".png" and "png" in kinds:
-        return "png"
-    if extension == ".json" and "json" in kinds:
-        return "json"
-    if extension == ".xml" and "xml" in kinds:
-        return "xml"
-    return None
+    mapping = {
+        ".png": "png",
+        ".jpg": "jpg",
+        ".jpeg": "jpg",
+        ".json": "json",
+        ".xml": "xml",
+        ".frag": "shader",
+        ".vert": "shader",
+        ".glsl": "shader",
+        ".ogg": "ogg",
+        ".mp4": "video",
+        ".mkv": "video",
+        ".mov": "video",
+        ".webm": None,
+    }
+    kind = mapping.get(extension)
+    return kind if kind in kinds else None
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Losslessly optimize PNG, JSON and XML files and remove junk files.")
+    parser = argparse.ArgumentParser(description="Optimize game assets: PNG, JPG, JSON, XML, shaders, OGG audio and videos.")
     parser.add_argument("paths", nargs="*", default=["assets", "mods"], help="Files or folders to optimize")
-    parser.add_argument("--no-png", action="store_true", help="Skip PNG images")
-    parser.add_argument("--no-json", action="store_true", help="Skip JSON files")
-    parser.add_argument("--no-xml", action="store_true", help="Skip XML files")
-    parser.add_argument("--no-junk", action="store_true", help="Keep junk files such as .DS_Store and Thumbs.db")
+    for kind in KINDS:
+        parser.add_argument(f"--no-{kind}", action="store_true", help=f"Skip {kind} files")
+    parser.add_argument("--lossy", action="store_true", help="Allow visually lossless re-encoding of PNG, JPG, OGG and video files")
+    parser.add_argument("--keep", action="append", default=[], help="Glob of files that must never be re-encoded lossily (repeatable)")
+    parser.add_argument("--no-default-keep", action="store_true", help="Do not protect masks, LUTs, gradients and palettes from lossy encoding")
     parser.add_argument("--level", type=int, default=4, choices=range(0, 7), help="oxipng optimization level (0-6)")
+    parser.add_argument("--zopfli", action="store_true", help="Use zopfli compression for PNG files (much slower, a few percent smaller)")
+    parser.add_argument("--png-quality", default="85-100", help="pngquant quality range used with --lossy")
+    parser.add_argument("--jpg-quality", type=int, default=88, help="JPEG quality used with --lossy")
+    parser.add_argument("--ogg-quality", type=float, default=4, help="Vorbis quality (-1 to 10) used with --lossy")
+    parser.add_argument("--ogg-skip-bitrate", type=int, default=144000, help="Leave OGG files at or below this bitrate untouched")
+    parser.add_argument("--video-crf", type=int, default=26, help="x264 CRF used for videos with --lossy")
+    parser.add_argument("--video-preset", default="medium", help="x264 preset used for videos with --lossy")
+    parser.add_argument("--video-height", type=int, default=720, help="Maximum video height with --lossy")
+    parser.add_argument("--video-audio-bitrate", default="128k", help="AAC bitrate of re-encoded videos")
+    parser.add_argument("--min-gain", type=float, default=5, help="Minimum percent a lossy result must save to be kept")
     parser.add_argument("--cache", help="File that remembers already optimized files so later runs skip them")
     parser.add_argument("--duplicates", action="store_true", help="List files with identical contents")
-    parser.add_argument("--no-palette", action="store_true", help="Do not convert images with 256 colors or less to palette PNGs")
     parser.add_argument("--dry-run", action="store_true", help="Report the savings without writing any file")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="Number of parallel workers")
+    parser.add_argument("--video-jobs", type=int, default=max(1, (os.cpu_count() or 1) // 4), help="Number of videos encoded at the same time")
     parser.add_argument("--verbose", action="store_true", help="List every optimized file")
     args = parser.parse_args()
 
-    kinds = set()
-    if not args.no_png:
-        if Image is None:
-            print("Pillow is not installed, skipping PNG files (pip install Pillow)", file=sys.stderr)
-        else:
-            kinds.add("png")
-    if not args.no_json:
-        kinds.add("json")
-    if not args.no_xml:
-        kinds.add("xml")
-    if not args.no_junk:
-        kinds.add("junk")
+    kinds = {kind for kind in KINDS if not getattr(args, f"no_{kind}")}
+    if Image is None:
+        kinds.discard("png")
+        print("Pillow is not installed, skipping PNG files (pip install Pillow)", file=sys.stderr)
     if "png" in kinds and oxipng is None:
         print("pyoxipng is not installed, using Pillow only for PNG files (pip install pyoxipng)", file=sys.stderr)
+    if "jpg" in kinds and JPEGTRAN is None:
+        print("jpegtran is not installed, lossless JPG optimization is disabled", file=sys.stderr)
+    if args.lossy:
+        if imagequant is None and PNGQUANT is None:
+            print("imagequant is not installed, lossy PNG quantization is disabled (pip install imagequant)", file=sys.stderr)
+        if FFMPEG is None or FFPROBE is None:
+            print("ffmpeg is not installed, OGG and video re-encoding are disabled", file=sys.stderr)
+    else:
+        kinds.discard("ogg")
+        kinds.discard("video")
+
+    options = {
+        "lossy": args.lossy,
+        "keep": [pattern.lower() for pattern in args.keep + ([] if args.no_default_keep else DEFAULT_KEEP)],
+        "level": args.level,
+        "zopfli": args.zopfli,
+        "png_quality": args.png_quality,
+        "jpg_quality": args.jpg_quality,
+        "ogg_quality": args.ogg_quality,
+        "ogg_skip_bitrate": args.ogg_skip_bitrate,
+        "video_crf": args.video_crf,
+        "video_preset": args.video_preset,
+        "video_height": args.video_height,
+        "video_audio_bitrate": args.video_audio_bitrate,
+        "min_gain": max(0.0, 1.0 - args.min_gain / 100.0),
+        "dry_run": args.dry_run,
+    }
 
     cache = {}
     if args.cache and os.path.isfile(args.cache):
@@ -249,6 +442,7 @@ def main():
         return 0
 
     tasks = []
+    video_tasks = []
     hashes = {}
     skipped = 0
     for path in collect(roots):
@@ -260,12 +454,16 @@ def main():
         if kind != "junk" and cache.get(os.path.abspath(path)) == file_hash(path):
             skipped += 1
             continue
-        tasks.append((path, kind, not args.no_palette, args.level, args.dry_run))
+        (video_tasks if kind == "video" else tasks).append((path, kind, options))
 
-    totals = {kind: [0, 0, 0] for kind in ("png", "json", "xml", "junk")}
+    tasks.sort(key=lambda task: -os.path.getsize(task[0]) if os.path.exists(task[0]) else 0)
+
+    totals = {kind: [0, 0, 0] for kind in KINDS}
     errors = 0
-    with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as executor:
-        for path, kind, before, after, error in executor.map(process, tasks, chunksize=8):
+
+    def consume(results):
+        nonlocal errors
+        for path, kind, before, after, error in results:
             if error is not None:
                 errors += 1
                 print(f"Failed to optimize {path}: {error}", file=sys.stderr)
@@ -277,15 +475,24 @@ def main():
             if after < before:
                 totals[kind][2] += 1
                 if args.verbose:
-                    print(f"{path}: {format_size(before)} -> {format_size(after)}")
+                    print(f"{path}: {format_size(before)} -> {format_size(after)}", flush=True)
+
+    with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as executor:
+        consume(executor.map(process, tasks, chunksize=4))
+    if video_tasks:
+        with ProcessPoolExecutor(max_workers=max(1, args.video_jobs)) as executor:
+            consume(executor.map(process, video_tasks, chunksize=1))
 
     saved_total = 0
+    before_total = 0
     for kind, (before, after, count) in totals.items():
         if before == 0:
             continue
         saved = before - after
         saved_total += saved
-        print(f"{kind.upper()}: {count} files optimized, {format_size(before)} -> {format_size(after)} (saved {format_size(saved)})")
+        before_total += before
+        percent = saved * 100 / before if before else 0
+        print(f"{kind.upper()}: {count} files optimized, {format_size(before)} -> {format_size(after)} (saved {format_size(saved)}, {percent:.1f}%)")
     if skipped:
         print(f"Skipped {skipped} files already optimized")
     if args.duplicates:
@@ -296,7 +503,8 @@ def main():
         with open(args.cache, "w", encoding="utf-8") as file:
             json.dump(cache, file)
     action = "Would save" if args.dry_run else "Saved"
-    print(f"{action} {format_size(saved_total)} in total")
+    percent = saved_total * 100 / before_total if before_total else 0
+    print(f"{action} {format_size(saved_total)} in total ({percent:.1f}%)")
     return 1 if errors else 0
 
 

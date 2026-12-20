@@ -58,6 +58,7 @@ env:
   HAXE_VERSION: 4.3.7
   NDK_VERSION: r21e
   LIBS_CACHE_VERSION: dustin-v1
+  OPTIMIZE_CACHE_VERSION: v1
   HXCPP_COMPILE_CACHE: ${{ github.workspace }}/.hxcpp_cache
   GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.vfs.watch=false
   BUILD_TYPE: ${{ inputs.build_type || 'release' }}
@@ -124,9 +125,79 @@ jobs:
             echo "| Tag | \`$TAG\` |"
           } >> $GITHUB_STEP_SUMMARY
 
+  optimize:
+    name: Optimizing assets
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Pulling the new commit
+        uses: actions/checkout@v7
+
+      - name: Pulling the Dustin mod
+        run: git submodule update --init --recursive --depth 1
+
+      - name: Computing the cache key
+        id: key
+        run: |
+          SCRIPT=$(sha1sum building/optimize.py | cut -c1-12)
+          ASSETS=$(git rev-parse HEAD:assets | cut -c1-12)
+          MOD=$(git rev-parse HEAD:mods/dustin | cut -c1-12)
+          echo "key=optimized-${{ env.OPTIMIZE_CACHE_VERSION }}-$SCRIPT-$ASSETS-$MOD" >> $GITHUB_OUTPUT
+
+      - name: Checking for optimized assets
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            assets
+            mods
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+          enableCrossOsArchive: true
+
+      - name: Setting up Python
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Installing optimization tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libjpeg-turbo-progs
+          python -m pip install --quiet Pillow pyoxipng imagequant
+
+      - name: Optimizing assets
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          START=$(date +%s)
+          python building/optimize.py assets mods --lossy --level 2 | tee optimize.log
+          END=$(date +%s)
+          {
+            echo "### Asset optimization"
+            echo '```'
+            cat optimize.log
+            echo '```'
+            echo "Took $(( (END - START) / 60 ))m $(( (END - START) % 60 ))s"
+          } >> $GITHUB_STEP_SUMMARY
+
+      - name: Saving optimized assets
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            assets
+            mods
+          key: ${{ steps.key.outputs.key }}
+          enableCrossOsArchive: true
+
   android:
     name: Android Build (ARM64)
-    needs: prepare
+    needs: [prepare, optimize]
     if: needs.prepare.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -259,15 +330,15 @@ jobs:
           }
           EOF
 
-      - name: Setting up Python
-        uses: actions/setup-python@v6
+      - name: Restoring optimized assets
+        uses: actions/cache/restore@v6
         with:
-          python-version: "3.12"
-
-      - name: Optimizing assets
-        run: |
-          python -m pip install --quiet Pillow pyoxipng
-          python building/optimize.py assets mods --level 2
+          path: |
+            assets
+            mods
+          key: ${{ needs.optimize.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Building the game
         run: |
@@ -358,7 +429,7 @@ jobs:
 
   ios:
     name: iOS Build
-    needs: prepare
+    needs: [prepare, optimize]
     if: needs.prepare.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 120
@@ -417,15 +488,15 @@ jobs:
             find .hxcpp_cache -type d -name "pch*" -prune -exec rm -rf {} +
           fi
 
-      - name: Setting up Python
-        uses: actions/setup-python@v6
+      - name: Restoring optimized assets
+        uses: actions/cache/restore@v6
         with:
-          python-version: "3.12"
-
-      - name: Optimizing assets
-        run: |
-          python -m pip install --quiet Pillow pyoxipng
-          python building/optimize.py assets mods --level 2
+          path: |
+            assets
+            mods
+          key: ${{ needs.optimize.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Building the game
         run: |
