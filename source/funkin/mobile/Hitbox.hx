@@ -173,6 +173,16 @@ class Hitbox extends FlxBasic
 				return;
 			}
 
+		if (MechanicButton.instance != null && MechanicButton.instance.containsWorldPoint(worldX, worldY))
+		{
+			if (justPressed)
+			{
+				blockedTouches.set(id, true);
+				currentLanes.set(id, -1);
+			}
+			return;
+		}
+
 		var previous = touchLanes.exists(id) ? touchLanes.get(id) : -1;
 		var lane = -1;
 		if (previous >= 0 && !justPressed && getLaneAt(worldX, worldY, STICKY_SLACK) == previous)

@@ -940,6 +940,37 @@ class PlayState extends MusicBeatState
 		mobilePauseCircle.y = mobilePauseButton.y + mobilePauseButton.height / 2 - mobilePauseCircle.height / 2;
 	}
 
+	public var mechanicButton:funkin.mobile.MechanicButton;
+
+	public function addMechanicButton(?keys:Array<String>):funkin.mobile.MechanicButton {
+		#if mobile
+		if (!mobileArrows) return null;
+		var keyList:Array<flixel.input.keyboard.FlxKey> = [];
+		if (keys != null)
+			for (k in keys) {
+				var key = flixel.input.keyboard.FlxKey.fromString(k);
+				if (key != flixel.input.keyboard.FlxKey.NONE) keyList.push(key);
+			}
+		if (mechanicButton == null) {
+			mechanicButton = new funkin.mobile.MechanicButton(keyList);
+			add(mechanicButton);
+		} else if (keyList.length > 0)
+			mechanicButton.keys = keyList;
+		mechanicButton.targets = getMobileArrowTargets;
+		mechanicButton.targetCamera = camHUD;
+		return mechanicButton;
+		#else
+		return null;
+		#end
+	}
+
+	public function removeMechanicButton() {
+		if (mechanicButton == null) return;
+		remove(mechanicButton, true);
+		mechanicButton.destroy();
+		mechanicButton = null;
+	}
+
 	function getMobilePlayerLine():StrumLine {
 		for (strLine in strumLines.members)
 			if (strLine != null && !strLine.cpu && strLine.members.length > 0)
