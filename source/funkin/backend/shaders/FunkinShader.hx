@@ -50,8 +50,16 @@ class FunkinShader extends FlxShader implements IHScriptCustomBehaviour {
 		this.glFragmentSource = frag;
 		this.glVertexSource = vert;
 
-		this.glslVer = glslVer;
+		this.glslVer = fixGLSLVersion(glslVer);
 		super();
+	}
+
+	public static function fixGLSLVersion(version:String):String {
+		#if (mobile || web)
+		if (version == null || !StringTools.endsWith(StringTools.trim(version), "es"))
+			return "100";
+		#end
+		return version;
 	}
 
 	static var IMPORT_REGEX = ~/#import\s+<(.*)>/;
@@ -209,6 +217,15 @@ class FunkinShader extends FlxShader implements IHScriptCustomBehaviour {
 		return program;
 	}
 
+	function isProgramLinked(glProgram:GLProgram):Bool {
+		if (glProgram == null || __context == null) return false;
+		try {
+			var gl = __context.gl;
+			return gl.getProgramParameter(glProgram, gl.LINK_STATUS) != 0;
+		} catch (e:Dynamic) {}
+		return false;
+	}
+
 	var glRawFragmentSource:String;
 	var glRawVertexSource:String;
 
@@ -278,7 +295,7 @@ class FunkinShader extends FlxShader implements IHScriptCustomBehaviour {
 		if (__context != null && program == null)
 		{
 			var prefixBuf = new StringBuf();
-			prefixBuf.add('#version ${glslVer}\n');
+			var versionLine = '#version ${fixGLSLVersion(glslVer)}\n';
 			prefixBuf.add(shaderPrefix);
 
 			var gl = __context.gl;
@@ -297,8 +314,14 @@ class FunkinShader extends FlxShader implements IHScriptCustomBehaviour {
 
 			var prefix = prefixBuf.toString();
 
-			var vertex = prefix + vertexPrefix + glVertexSource;
-			var fragment = prefix + fragmentPrefix + glFragmentSource;
+			var derivatives = "";
+			#if (mobile || web)
+			if (glFragmentSource != null && (glFragmentSource.indexOf("fwidth") >= 0 || glFragmentSource.indexOf("dFdx") >= 0 || glFragmentSource.indexOf("dFdy") >= 0))
+				derivatives = "#ifdef GL_ES\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
+			#end
+
+			var vertex = versionLine + prefix + vertexPrefix + glVertexSource;
+			var fragment = versionLine + derivatives + prefix + fragmentPrefix + glFragmentSource;
 
 			var id = vertex + fragment;
 
@@ -310,6 +333,14 @@ class FunkinShader extends FlxShader implements IHScriptCustomBehaviour {
 			{
 				program = __context.createProgram(GLSL);
 				program.__glProgram = __createGLProgram(vertex, fragment);
+				if (!isProgramLinked(program.__glProgram)) {
+					var fallback = versionLine + prefix + fragmentPrefix + ShaderTemplates.fragHeader + "\nvoid main(void) {\n" + ShaderTemplates.fragBody + "\n}";
+					var fallbackProgram = __createGLProgram(vertex, fallback);
+					if (isProgramLinked(fallbackProgram)) {
+						Logs.trace('[Shader] Using a passthrough shader for ${fileName}', WARNING);
+						program.__glProgram = fallbackProgram;
+					}
+				}
 				__context.__programs.set(id, program);
 			}
 
