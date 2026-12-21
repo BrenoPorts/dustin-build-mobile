@@ -241,6 +241,28 @@ class Assets
 		return null;
 	}
 
+	#if (mobile && lime_vorbis && !macro)
+	static var __streamBytes:Map<String, lime.utils.Bytes> = new Map();
+	static var __streamOrder:Array<String> = [];
+	static inline var STREAM_BYTES_LIMIT:Int = 8;
+
+	static function streamFromBytes(id:String):VorbisFile
+	{
+		var bytes = __streamBytes.get(id);
+		if (bytes == null)
+		{
+			bytes = LimeAssets.getBytes(id);
+			if (bytes == null) return null;
+			__streamBytes.set(id, bytes);
+		}
+		__streamOrder.remove(id);
+		__streamOrder.push(id);
+		while (__streamOrder.length > STREAM_BYTES_LIMIT)
+			__streamBytes.remove(__streamOrder.shift());
+		return VorbisFile.fromBytes(bytes);
+	}
+	#end
+
 	public static function getMusic(id:String, useCache:Bool = true, staticFallback:Bool = true):Sound
 	{
 		if (useCache && staticFallback && cache.enabled && cache.hasSound(id)) {
@@ -251,7 +273,10 @@ class Assets
 		if (Options.streamedMusic) {
 			var path = getPath(id);
 			// TODO: What if it is a WAV or non-Vorbis file?
-			var vorbisFile = VorbisFile.fromFile(path);
+			var vorbisFile = path != null ? VorbisFile.fromFile(path) : null;
+			#if mobile
+			if (vorbisFile == null) vorbisFile = streamFromBytes(id);
+			#end
 			if (vorbisFile != null) return Sound.fromAudioBuffer(AudioBuffer.fromVorbisFile(vorbisFile));
 		}
 		#end

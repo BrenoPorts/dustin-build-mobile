@@ -45,6 +45,8 @@ pub struct Args {
     pub png_dither: f32,
     #[arg(long, default_value_t = 44.0, help = "Reject quantized PNG files below this PSNR (dB)")]
     pub png_min_psnr: f64,
+    #[arg(long, default_value_t = 1024, help = "PNG files smaller than this many bytes are only optimized losslessly")]
+    pub png_quantize_min_bytes: usize,
     #[arg(long, default_value_t = 88, help = "JPEG quality used with --lossy")]
     pub jpg_quality: u8,
     #[arg(long, default_value_t = 4.0, help = "Vorbis quality (-1 to 10) used with --lossy")]
@@ -61,6 +63,8 @@ pub struct Args {
     pub video_preset: String,
     #[arg(long, default_value_t = 720, help = "Maximum video height with --lossy")]
     pub video_height: u32,
+    #[arg(long, default_value_t = 0, help = "Cap the video frame rate with --lossy (0 keeps the original)")]
+    pub video_fps_max: u32,
     #[arg(long, default_value = "128k", help = "AAC bitrate of re-encoded videos")]
     pub video_audio_bitrate: String,
     #[arg(long, default_value_t = 5.0, help = "Minimum percent a lossy result must save to be kept")]
@@ -146,10 +150,10 @@ impl Settings {
         let a = &self.args;
         let lossy = self.lossy_for(path);
         let detail = match kind {
-            Kind::Png => format!("{}|{}|{}|{}|{}|{}|{}|{}", lossy, a.level, a.zopfli, a.png_quality, a.png_speed, a.png_dither, a.png_min_psnr, a.min_gain),
+            Kind::Png => format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|2", lossy, a.level, a.zopfli, a.png_quality, a.png_speed, a.png_dither, a.png_min_psnr, a.png_quantize_min_bytes, a.min_gain),
             Kind::Jpg => format!("{}|{}|{}|{}", lossy, a.jpg_quality, a.min_gain, self.tools.jpegtran.is_some()),
             Kind::Ogg => format!("{}|{}|{}|{}|{}", lossy, crate::media::ogg_quality(self, path), a.ogg_skip_bitrate, a.no_mono, a.min_gain),
-            Kind::Video => format!("{}|{}|{}|{}|{}|{}", lossy, a.video_crf, a.video_preset, a.video_height, a.video_audio_bitrate, a.min_gain),
+            Kind::Video => format!("{}|{}|{}|{}|{}|{}|{}", lossy, a.video_crf, a.video_preset, a.video_height, a.video_fps_max, a.video_audio_bitrate, a.min_gain),
             _ => String::new(),
         };
         format!("{}|{}|{}", env!("CARGO_PKG_VERSION"), kind.name(), detail)

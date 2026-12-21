@@ -209,6 +209,9 @@ pub fn optimize_video(path: &Path, data: &[u8], settings: &Settings) -> Result<O
         "-map_metadata".into(),
         "-1".into(),
     ];
+    if a.video_fps_max > 0 {
+        args.extend(["-fpsmax".to_string(), a.video_fps_max.to_string()]);
+    }
     if extension == "mp4" || extension == "mov" {
         args.extend(["-movflags".to_string(), "+faststart".into()]);
     }

@@ -118,21 +118,53 @@ fn quantize(image: &Rgba, settings: &Settings) -> Result<Option<Vec<u8>>> {
     Ok(Some(oxipng::optimize_from_memory(&encoded, &oxipng_options(settings, false)).unwrap_or(encoded)))
 }
 
+fn bit_depth(data: &[u8]) -> u8 {
+    if data.len() > 24 && &data[12..16] == b"IHDR" { data[24] } else { 8 }
+}
+
+fn encode_rgba(image: &Rgba) -> Result<Vec<u8>> {
+    let mut encoded = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut encoded, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&image.pixels)?;
+        writer.finish()?;
+    }
+    Ok(encoded)
+}
+
+fn lossless(data: &[u8], settings: &Settings) -> Result<Option<Vec<u8>>> {
+    match oxipng::optimize_from_memory(data, &oxipng_options(settings, true)) {
+        Ok(optimized) if optimized.len() < data.len() => Ok(Some(optimized)),
+        Ok(_) => Ok(None),
+        Err(error) => Err(anyhow!("{error}")),
+    }
+}
+
 pub fn optimize_png(path: &Path, data: &[u8], settings: &Settings) -> Result<Option<Vec<u8>>> {
     let animated = is_animated(data);
-    if settings.lossy_for(path) && !animated {
-        let image = decode_png(data)?;
+    if !settings.lossy_for(path) || animated {
+        return lossless(data, settings);
+    }
+    let image = decode_png(data)?;
+    if data.len() >= settings.args.png_quantize_min_bytes {
         if let Some(quantized) = quantize(&image, settings)? {
             if settings.worth(data.len(), quantized.len()) {
                 return Ok(Some(quantized));
             }
         }
     }
-    match oxipng::optimize_from_memory(data, &oxipng_options(settings, true)) {
-        Ok(optimized) if optimized.len() < data.len() => Ok(Some(optimized)),
-        Ok(_) => Ok(None),
-        Err(error) => Err(anyhow!("{error}")),
+    if bit_depth(data) == 16 {
+        let reduced = encode_rgba(&image)?;
+        let reduced = oxipng::optimize_from_memory(&reduced, &oxipng_options(settings, true)).unwrap_or(reduced);
+        if reduced.len() < data.len() {
+            return Ok(Some(reduced));
+        }
     }
+    lossless(data, settings)
 }
 
 fn jpegtran(settings: &Settings, data: &[u8]) -> Option<Vec<u8>> {

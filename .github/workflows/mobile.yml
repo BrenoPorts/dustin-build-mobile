@@ -182,7 +182,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           echo "### Asset optimization" >> $GITHUB_STEP_SUMMARY
-          building/optimizer/target/release/funkin-optimizer assets mods --lossy --level 3 --png-quality 65-100 --png-min-psnr 40 --ogg-quality 3 --ogg-voice-quality 2 --ogg-skip-bitrate 112000 --video-crf 28 --video-preset slow --video-audio-bitrate 96k --store .optimizer-store --prune --summary $GITHUB_STEP_SUMMARY
+          building/optimizer/target/release/funkin-optimizer assets mods --lossy --level 3 --png-quality 65-100 --png-min-psnr 40 --ogg-quality 3 --ogg-voice-quality 2 --ogg-skip-bitrate 112000 --video-crf 28 --video-preset slow --video-fps-max 30 --video-audio-bitrate 96k --store .optimizer-store --prune --summary $GITHUB_STEP_SUMMARY
 
       - name: Saving optimized files for the next runs
         if: steps.cache.outputs.cache-hit != 'true'
