@@ -21,6 +21,9 @@ class Hitbox extends FlxBasic
 	public static var ARROWS_HIT_HEIGHT:Float = 8;
 	public static var ARROWS_HIT_TOP:Float = 220;
 	public static var STICKY_SLACK:Float = 30;
+	public static var LANE_HYSTERESIS:Float = 0.35;
+	public static var EDGE_REACH:Float = 1.25;
+	public static var TOP_DEADZONE:Float = 0.08;
 	public static var OPPONENT_MINI_SCALE:Float = 0.4;
 	public static var OPPONENT_X_OFFSET:Float = 30;
 
@@ -184,11 +187,7 @@ class Hitbox extends FlxBasic
 		}
 
 		var previous = touchLanes.exists(id) ? touchLanes.get(id) : -1;
-		var lane = -1;
-		if (previous >= 0 && !justPressed && getLaneAt(worldX, worldY, STICKY_SLACK) == previous)
-			lane = previous;
-		else
-			lane = getLaneAt(worldX, worldY);
+		var lane = getLaneAt(worldX, worldY, justPressed ? -1 : previous);
 		if (lane < 0 || lane >= keyCount)
 			return;
 
@@ -201,7 +200,10 @@ class Hitbox extends FlxBasic
 	function getArrowCamera():FlxCamera
 		return arrowCamera != null ? arrowCamera : FlxG.camera;
 
-	function getLaneAt(worldX:Float, worldY:Float, slack:Float = 0):Int
+	var laneCenters:Array<Float> = [];
+	var laneIndices:Array<Int> = [];
+
+	function getLaneAt(worldX:Float, worldY:Float, previous:Int = -1):Int
 	{
 		if (arrowTargets == null)
 			return -1;
@@ -210,28 +212,54 @@ class Hitbox extends FlxBasic
 			return -1;
 
 		var camera = getArrowCamera();
+		if (worldY < camera.height * TOP_DEADZONE)
+			return previous;
+
 		var point = FlxPoint.get();
-		var best = -1;
-		var bestDistance = Math.POSITIVE_INFINITY;
+		laneCenters.resize(0);
+		laneIndices.resize(0);
+		var size = 0.0;
 		for (i => target in targets)
 		{
 			if (target == null || !target.exists || !target.visible || i >= keyCount)
 				continue;
 			target.getScreenPosition(point, camera);
-			var centerX = point.x + target.width / 2;
-			var halfWidth = target.width * ARROWS_HIT_WIDTH / 2 + slack;
-			var top = point.y - ARROWS_HIT_TOP - slack;
-			var bottom = point.y - ARROWS_HIT_TOP + target.height * ARROWS_HIT_HEIGHT + slack;
-			if (worldX < centerX - halfWidth || worldX > centerX + halfWidth || worldY < top || worldY > bottom)
-				continue;
-			var distance = Math.abs(worldX - centerX);
+			laneCenters.push(point.x + target.width / 2);
+			laneIndices.push(i);
+			size = Math.max(size, target.width);
+		}
+		point.put();
+		if (laneCenters.length == 0)
+			return -1;
+
+		var minCenter = Math.POSITIVE_INFINITY;
+		var maxCenter = Math.NEGATIVE_INFINITY;
+		for (center in laneCenters)
+		{
+			minCenter = Math.min(minCenter, center);
+			maxCenter = Math.max(maxCenter, center);
+		}
+		var stride = laneCenters.length > 1 ? (maxCenter - minCenter) / (laneCenters.length - 1) : size * ARROWS_HIT_WIDTH;
+		var reach = Math.max(stride, size) * EDGE_REACH;
+		if (worldX < minCenter - reach || worldX > maxCenter + reach)
+			return previous >= 0 && (worldX >= minCenter - reach - STICKY_SLACK && worldX <= maxCenter + reach + STICKY_SLACK) ? previous : -1;
+
+		var best = -1;
+		var bestDistance = Math.POSITIVE_INFINITY;
+		var previousDistance = Math.POSITIVE_INFINITY;
+		for (k => center in laneCenters)
+		{
+			var distance = Math.abs(worldX - center);
+			if (laneIndices[k] == previous)
+				previousDistance = distance;
 			if (distance < bestDistance)
 			{
 				bestDistance = distance;
-				best = i;
+				best = laneIndices[k];
 			}
 		}
-		point.put();
+		if (previous >= 0 && best != previous && previousDistance - bestDistance < stride * LANE_HYSTERESIS)
+			return previous;
 		return best;
 	}
 
