@@ -183,6 +183,12 @@ class AudioBuffer
 			var vorbisFile = VorbisFile.fromBytes(bytes);
 			if (vorbisFile != null) return fromVorbisFile(vorbisFile);
 		}
+		#if cpp
+		else {
+			var decoded = __decodeVorbis(VorbisFile.fromBytes(bytes));
+			if (decoded != null) return decoded;
+		}
+		#end
 		#end
 		#if !cs
 		var audioBuffer = new AudioBuffer();
@@ -206,6 +212,50 @@ class AudioBuffer
 
 		return null;
 	}
+
+	#if (cpp && lime_vorbis && lime_cffi && !macro)
+	@:noCompletion private static inline var DECODE_CHUNK:Int = 32768;
+
+	@:noCompletion private static function __decodeVorbis(vorbisFile:VorbisFile):AudioBuffer
+	{
+		if (vorbisFile == null) return null;
+
+		var info = vorbisFile.info();
+		if (info == null || info.channels <= 0)
+		{
+			vorbisFile.clear();
+			return null;
+		}
+
+		var declared = haxe.Int64.toInt(vorbisFile.pcmTotal()) * info.channels * 2;
+		var size = (declared > 0 ? declared : 0) + DECODE_CHUNK;
+		var buffer = Bytes.alloc(size);
+		var position = 0;
+		while (true)
+		{
+			if (size - position < DECODE_CHUNK >> 1)
+			{
+				size += Std.int(Math.max(size >> 2, DECODE_CHUNK));
+				var grown = Bytes.alloc(size);
+				grown.blit(0, buffer, 0, position);
+				buffer = grown;
+			}
+			var length = size - position;
+			var read = vorbisFile.read(buffer, position, length < DECODE_CHUNK ? length : DECODE_CHUNK);
+			if (read <= 0) break;
+			position += read;
+		}
+		vorbisFile.clear();
+		if (position == 0) return null;
+
+		var audioBuffer = new AudioBuffer();
+		audioBuffer.bitsPerSample = 16;
+		audioBuffer.channels = info.channels;
+		audioBuffer.sampleRate = info.rate;
+		audioBuffer.data = UInt8Array.fromBytes(buffer, 0, position);
+		return audioBuffer;
+	}
+	#end
 
 	/**
 		Creates an `AudioBuffer` from a file.
@@ -239,6 +289,10 @@ class AudioBuffer
 		audioBuffer.__srcSound = new Sound(new URLRequest(path));
 		return audioBuffer;
 		#elseif (lime_cffi && !macro)
+		#if (cpp && lime_vorbis)
+		var decoded = __decodeVorbis(VorbisFile.fromFile(path));
+		if (decoded != null) return decoded;
+		#end
 		#if !cs
 		var audioBuffer = new AudioBuffer();
 		audioBuffer.data = new UInt8Array(Bytes.alloc(0));
