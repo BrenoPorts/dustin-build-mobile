@@ -31,7 +31,7 @@ class GPUBitmapData extends BitmapData
 		if (id == null || !StringTools.endsWith(id.toLowerCase(), ".png"))
 			return null;
 
-		var bytes:Bytes = LimeAssets.exists(id) ? LimeAssets.getBytes(id) : null;
+		var bytes = readBytes(id);
 		if (bytes == null || bytes.length < HEADER_SIZE || bytes.get(0) != 0x89 || bytes.get(1) != 0x50)
 			return null;
 
@@ -70,6 +70,20 @@ class GPUBitmapData extends BitmapData
 		return bitmap;
 	}
 
+	public static function readBytes(id:String):Bytes
+	{
+		if (StringTools.startsWith(id, "flixel/") || !LimeAssets.exists(id))
+			return null;
+		try
+		{
+			return LimeAssets.getBytes(id);
+		}
+		catch (e:Dynamic)
+		{
+			return null;
+		}
+	}
+
 	static inline function readInt(bytes:Bytes, pos:Int):Int
 		return (bytes.get(pos) << 24) | (bytes.get(pos + 1) << 16) | (bytes.get(pos + 2) << 8) | bytes.get(pos + 3);
 
@@ -100,7 +114,7 @@ class GPUBitmapData extends BitmapData
 		{
 			if (__texture != null && __textureContext == context.__context)
 				return __texture;
-			var bytes = LimeAssets.getBytes(assetID);
+			var bytes = readBytes(assetID);
 			var reloaded = bytes != null ? Image.fromBytes(bytes) : null;
 			if (reloaded == null)
 				return __texture;

@@ -255,7 +255,7 @@ class Assets
 
 	static function streamFromBytes(id:String):VorbisFile
 	{
-		var bytes:haxe.io.Bytes = LimeAssets.getBytes(id);
+		var bytes:haxe.io.Bytes = funkin.backend.system.GPUBitmapData.readBytes(id);
 		if (bytes == null) return null;
 		var vorbisFile = VorbisFile.fromBytes(bytes);
 		if (vorbisFile != null) __streamBytes.set(vorbisFile, bytes);
