@@ -7,7 +7,19 @@ import hxvlc.util.Location;
 @:keep
 class FunkinVideo extends Video
 {
+	var focus:VideoFocus = new VideoFocus();
+
 	public override function load(location:Location, ?options:Array<String>):Bool
-		return super.load(VideoSource.resolve(location), options);
+	{
+		var loaded = super.load(VideoSource.resolve(location), options);
+		focus.attach(this);
+		return loaded;
+	}
+
+	public override function dispose():Void
+	{
+		focus.detach();
+		super.dispose();
+	}
 }
 #end

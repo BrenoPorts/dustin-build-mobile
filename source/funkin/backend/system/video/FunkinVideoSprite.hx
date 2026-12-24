@@ -7,7 +7,19 @@ import hxvlc.util.Location;
 @:keep
 class FunkinVideoSprite extends FlxVideoSprite
 {
+	var focus:VideoFocus = new VideoFocus();
+
 	public override function load(location:Location, ?options:Array<String>):Bool
-		return super.load(VideoSource.resolve(location), options);
+	{
+		var loaded = super.load(VideoSource.resolve(location), options);
+		focus.attach(bitmap);
+		return loaded;
+	}
+
+	public override function destroy():Void
+	{
+		focus.detach();
+		super.destroy();
+	}
 }
 #end
