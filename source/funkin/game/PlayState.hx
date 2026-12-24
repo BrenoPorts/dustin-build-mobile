@@ -940,6 +940,18 @@ class PlayState extends MusicBeatState
 		mobilePauseCircle.y = mobilePauseButton.y + mobilePauseButton.height / 2 - mobilePauseCircle.height / 2;
 	}
 
+	public var undertalePad:funkin.mobile.UndertalePad;
+
+	public function addUndertalePad():funkin.mobile.UndertalePad {
+		#if mobile
+		if (undertalePad == null) {
+			undertalePad = new funkin.mobile.UndertalePad();
+			add(undertalePad);
+		}
+		#end
+		return undertalePad;
+	}
+
 	public var mechanicButton:funkin.mobile.MechanicButton;
 
 	public function addMechanicButton(?keys:Array<String>):funkin.mobile.MechanicButton {

@@ -28,6 +28,7 @@ class Hitbox extends FlxBasic
 	public static var OPPONENT_X_OFFSET:Float = 30;
 
 	public var keyCount(default, null):Int = 4;
+	public var enabled:Bool = true;
 
 	public var arrowTargets:Void->Array<FlxSprite> = null;
 	public var arrowCamera:FlxCamera = null;
@@ -107,7 +108,7 @@ class Hitbox extends FlxBasic
 		}
 
 		var currentLanes:Map<Int, Int> = new Map();
-		if (ExternalInput.touchDisabled)
+		if (ExternalInput.touchDisabled || !enabled)
 		{
 			touchLanes = currentLanes;
 			blockedTouches.clear();

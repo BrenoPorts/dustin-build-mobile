@@ -152,8 +152,8 @@ fn is_pixel_art(image: &Rgba) -> bool {
     empty * 100 > solid + soft && soft * 1000 < solid + soft
 }
 
-fn target_size(image: &Rgba, settings: &Settings) -> Option<(u32, u32)> {
-    let limit = settings.args.max_texture_pixels;
+fn target_size(image: &Rgba, path: &Path, settings: &Settings) -> Option<(u32, u32)> {
+    let limit = settings.texture_limit(path);
     if limit == 0 {
         return None;
     }
@@ -213,7 +213,7 @@ pub fn optimize_png(path: &Path, data: &[u8], settings: &Settings) -> Result<Opt
         return lossless(data, settings);
     }
     let image = decode_png(data)?;
-    if let Some((width, height)) = target_size(&image, settings) {
+    if let Some((width, height)) = target_size(&image, path, settings) {
         let resized = resize(&image, width, height)?;
         let encoded = match quantize(&resized, settings)? {
             Some(quantized) => quantized,

@@ -49,6 +49,8 @@ pub struct Args {
     pub png_quantize_min_bytes: usize,
     #[arg(long, default_value_t = 0, help = "Downscale PNG textures above this many pixels, keeping the logical size in the file (0 = off)")]
     pub max_texture_pixels: u64,
+    #[arg(long, default_value_t = 0, help = "Smaller pixel limit for PNG files without an atlas file next to them (0 = same as --max-texture-pixels)")]
+    pub max_background_pixels: u64,
     #[arg(long, default_value_t = 8192, help = "Largest PNG side allowed together with --max-texture-pixels")]
     pub max_texture_side: u32,
     #[arg(long, default_value_t = 88, help = "JPEG quality used with --lossy")]
@@ -150,11 +152,22 @@ impl Settings {
         (candidate as f64) < original as f64 * self.min_gain
     }
 
+    pub fn texture_limit(&self, path: &Path) -> u64 {
+        let limit = self.args.max_texture_pixels;
+        let background = self.args.max_background_pixels;
+        if limit == 0 || background == 0 || background >= limit {
+            return limit;
+        }
+        let described = ["xml", "json", "txt"].iter().any(|e| path.with_extension(e).exists())
+            || path.with_file_name("Animation.json").exists();
+        if described { limit } else { background }
+    }
+
     fn texture_fingerprint(&self, path: &Path) -> String {
         if self.args.max_texture_pixels == 0 || self.kept(path) {
             return String::new();
         }
-        format!("|{}|{}", self.args.max_texture_pixels, self.args.max_texture_side)
+        format!("|{}|{}", self.texture_limit(path), self.args.max_texture_side)
     }
 
     fn fingerprint(&self, kind: Kind, path: &Path) -> String {
