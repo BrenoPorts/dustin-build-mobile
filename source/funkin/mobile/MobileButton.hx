@@ -81,11 +81,15 @@ class MobileButton extends FlxSprite
 		return button;
 	}
 
+	public static function getPauseFactor():Float
+		return Math.min(1, FlxG.initialHeight / 720);
+
 	public static function createPause(?camera:FlxCamera):MobileButton
 	{
-		var button = new MobileButton(0, 0, 'mobile/pauseButton', 'pause', 0.8);
-		button.x = FlxG.width - button.width - 35;
-		button.y = 35;
+		var factor = getPauseFactor();
+		var button = new MobileButton(0, 0, 'mobile/pauseButton', 'pause', 0.8 * factor);
+		button.x = FlxG.width - button.width - 35 * factor;
+		button.y = 35 * factor;
 		if (camera != null)
 			button.cameras = [camera];
 		return button;

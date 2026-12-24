@@ -926,7 +926,8 @@ class PlayState extends MusicBeatState
 		applyMobileArrowsLayout();
 		if (mobilePauseCircle == null) {
 			mobilePauseCircle = new FlxSprite().loadGraphic(Paths.image('mobile/pauseCircle'));
-			mobilePauseCircle.scale.set(0.84, 0.8);
+			var pauseFactor = funkin.mobile.MobileButton.getPauseFactor();
+			mobilePauseCircle.scale.set(0.84 * pauseFactor, 0.8 * pauseFactor);
 			mobilePauseCircle.updateHitbox();
 			mobilePauseCircle.scrollFactor.set();
 			mobilePauseCircle.antialiasing = true;
@@ -1018,6 +1019,10 @@ class PlayState extends MusicBeatState
 		}
 	}
 
+	static inline var NARROW_RATIO:Float = 1.5;
+	static inline var NARROW_SPAN:Float = 0.7;
+	static inline var NARROW_GAP:Float = 0.4;
+
 	function layoutMobilePlayerLine(strLine:StrumLine, areaLeft:Float, areaRight:Float) {
 		var count = strLine.members.length;
 		if (count == 0) return;
@@ -1035,6 +1040,13 @@ class PlayState extends MusicBeatState
 		}
 		var firstCenter = (FlxG.width - stride * count) / 2 + funkin.mobile.Hitbox.ARROWS_X_OFFSET + funkin.mobile.Hitbox.ARROWS_CENTER_OFFSET - shift * 2;
 		var lastCenter = firstCenter + stride * (count - 1) + gap;
+		if (FlxG.initialWidth / FlxG.initialHeight < NARROW_RATIO) {
+			var span = (areaRight - areaLeft) * NARROW_SPAN;
+			stride = count > 1 ? span / (count - 1 + NARROW_GAP) : 0;
+			gap = stride * NARROW_GAP;
+			firstCenter = (areaLeft + areaRight - span) / 2;
+			lastCenter = firstCenter + span;
+		}
 		var minCenter = areaLeft + size / 2;
 		var maxCenter = areaRight - size / 2;
 		if (firstCenter < minCenter) firstCenter += minCenter - firstCenter;

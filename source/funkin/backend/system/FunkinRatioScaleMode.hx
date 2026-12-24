@@ -36,7 +36,18 @@ class FunkinRatioScaleMode extends RatioScaleMode {
 			updateGamePosition();
 			return;
 		}
+		var previousWidth:Int = FlxG.width;
+		var previousHeight:Int = FlxG.height;
 		super.onMeasure(Width, Height);
+		if (previousWidth == FlxG.width && previousHeight == FlxG.height)
+			return;
+		for (camera in FlxG.cameras.list)
+		{
+			if (camera == null || !isFullCamera(camera, previousWidth, previousHeight))
+				continue;
+			camera.width = FlxG.width;
+			camera.height = FlxG.height;
+		}
 	}
 
 	public override function updateGameSize(Width:Int, Height:Int):Void
