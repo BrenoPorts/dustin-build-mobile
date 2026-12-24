@@ -200,7 +200,7 @@ class Paths
 	public static function getFrames(key:String, assetsPath:Bool = false, ?library:String, ?ext:String = null) {
 		if (tempFramesCache.exists(key)) {
 			var frames = tempFramesCache[key];
-			if (frames != null && frames.parent != null && frames.parent.bitmap != null && frames.parent.bitmap.readable)
+			if (frames != null && frames.parent != null && #if mobile funkin.backend.system.GPUBitmapData.isAlive(frames.parent.bitmap) #else frames.parent.bitmap != null && frames.parent.bitmap.readable #end)
 				return frames;
 			else
 				tempFramesCache.remove(key);

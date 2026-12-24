@@ -47,6 +47,10 @@ pub struct Args {
     pub png_min_psnr: f64,
     #[arg(long, default_value_t = 1024, help = "PNG files smaller than this many bytes are only optimized losslessly")]
     pub png_quantize_min_bytes: usize,
+    #[arg(long, default_value_t = 0, help = "Downscale PNG textures above this many pixels, keeping the logical size in the file (0 = off)")]
+    pub max_texture_pixels: u64,
+    #[arg(long, default_value_t = 8192, help = "Largest PNG side allowed together with --max-texture-pixels")]
+    pub max_texture_side: u32,
     #[arg(long, default_value_t = 88, help = "JPEG quality used with --lossy")]
     pub jpg_quality: u8,
     #[arg(long, default_value_t = 4.0, help = "Vorbis quality (-1 to 10) used with --lossy")]
@@ -146,11 +150,18 @@ impl Settings {
         (candidate as f64) < original as f64 * self.min_gain
     }
 
+    fn texture_fingerprint(&self, path: &Path) -> String {
+        if self.args.max_texture_pixels == 0 || self.kept(path) {
+            return String::new();
+        }
+        format!("|{}|{}", self.args.max_texture_pixels, self.args.max_texture_side)
+    }
+
     fn fingerprint(&self, kind: Kind, path: &Path) -> String {
         let a = &self.args;
         let lossy = self.lossy_for(path);
         let detail = match kind {
-            Kind::Png => format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|2", lossy, a.level, a.zopfli, a.png_quality, a.png_speed, a.png_dither, a.png_min_psnr, a.png_quantize_min_bytes, a.min_gain),
+            Kind::Png => format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|2", lossy, a.level, a.zopfli, a.png_quality, a.png_speed, a.png_dither, a.png_min_psnr, a.png_quantize_min_bytes, a.min_gain) + &self.texture_fingerprint(path),
             Kind::Jpg => format!("{}|{}|{}|{}", lossy, a.jpg_quality, a.min_gain, self.tools.jpegtran.is_some()),
             Kind::Ogg => format!("{}|{}|{}|{}|{}", lossy, crate::media::ogg_quality(self, path), a.ogg_skip_bitrate, a.no_mono, a.min_gain),
             Kind::Video => format!("{}|{}|{}|{}|{}|{}|{}", lossy, a.video_crf, a.video_preset, a.video_height, a.video_fps_max, a.video_audio_bitrate, a.min_gain),
@@ -284,7 +295,8 @@ fn run_task(task: &Task, settings: &Settings, store: Option<&store::Store>) -> R
     }
 
     let original = fs::read(first)?;
-    let result = optimize_bytes(task.kind, first, &original, settings)?.filter(|data| data.len() < original.len());
+    let result = optimize_bytes(task.kind, first, &original, settings)?
+        .filter(|data| data.len() < original.len() || image::has_logical_size(data));
     if let Some(store) = store {
         store.put(&task.hash, &fingerprint, result.as_deref());
     }

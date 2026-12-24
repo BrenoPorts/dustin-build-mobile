@@ -118,6 +118,66 @@ fn quantize(image: &Rgba, settings: &Settings) -> Result<Option<Vec<u8>>> {
     Ok(Some(oxipng::optimize_from_memory(&encoded, &oxipng_options(settings, false)).unwrap_or(encoded)))
 }
 
+const IHDR_END: usize = 33;
+const SIZE_CHUNK: &[u8; 4] = b"fnSz";
+
+pub fn has_logical_size(data: &[u8]) -> bool {
+    data.len() > IHDR_END + 20 && data.starts_with(b"\x89PNG") && &data[IHDR_END + 4..IHDR_END + 8] == SIZE_CHUNK
+}
+
+fn insert_logical_size(data: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut body = SIZE_CHUNK.to_vec();
+    body.extend_from_slice(&width.to_be_bytes());
+    body.extend_from_slice(&height.to_be_bytes());
+    let mut output = Vec::with_capacity(data.len() + 20);
+    output.extend_from_slice(&data[..IHDR_END]);
+    output.extend_from_slice(&8u32.to_be_bytes());
+    output.extend_from_slice(&body);
+    output.extend_from_slice(&crc32fast::hash(&body).to_be_bytes());
+    output.extend_from_slice(&data[IHDR_END..]);
+    output
+}
+
+fn is_pixel_art(image: &Rgba) -> bool {
+    let mut empty = 0u64;
+    let mut soft = 0u64;
+    let mut solid = 0u64;
+    for pixel in image.pixels.chunks_exact(4) {
+        match pixel[3] {
+            0 => empty += 1,
+            255 => solid += 1,
+            _ => soft += 1,
+        }
+    }
+    empty * 100 > solid + soft && soft * 1000 < solid + soft
+}
+
+fn target_size(image: &Rgba, settings: &Settings) -> Option<(u32, u32)> {
+    let limit = settings.args.max_texture_pixels;
+    if limit == 0 {
+        return None;
+    }
+    let pixels = image.width as u64 * image.height as u64;
+    let side = image.width.max(image.height);
+    if side <= settings.args.max_texture_side && (pixels <= limit || is_pixel_art(image)) {
+        return None;
+    }
+    let by_area = (limit as f64 / pixels as f64).sqrt();
+    let by_side = settings.args.max_texture_side as f64 / side as f64;
+    let scale = by_area.min(by_side).min(1.0);
+    let apply = |value: u32| ((value as f64 * scale).floor() as u32).max(1);
+    Some((apply(image.width), apply(image.height)))
+}
+
+fn resize(image: &Rgba, width: u32, height: u32) -> Result<Rgba> {
+    use fast_image_resize as fir;
+    let source = fir::images::ImageRef::new(image.width, image.height, &image.pixels, fir::PixelType::U8x4)?;
+    let mut target = fir::images::Image::new(width, height, fir::PixelType::U8x4);
+    let options = fir::ResizeOptions::new().resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::CatmullRom)).use_alpha(true);
+    fir::Resizer::new().resize(&source, &mut target, &options)?;
+    Ok(Rgba { pixels: target.into_vec(), width, height })
+}
+
 fn bit_depth(data: &[u8]) -> u8 {
     if data.len() > 24 && &data[12..16] == b"IHDR" { data[24] } else { 8 }
 }
@@ -145,11 +205,25 @@ fn lossless(data: &[u8], settings: &Settings) -> Result<Option<Vec<u8>>> {
 }
 
 pub fn optimize_png(path: &Path, data: &[u8], settings: &Settings) -> Result<Option<Vec<u8>>> {
+    if has_logical_size(data) {
+        return Ok(None);
+    }
     let animated = is_animated(data);
     if !settings.lossy_for(path) || animated {
         return lossless(data, settings);
     }
     let image = decode_png(data)?;
+    if let Some((width, height)) = target_size(&image, settings) {
+        let resized = resize(&image, width, height)?;
+        let encoded = match quantize(&resized, settings)? {
+            Some(quantized) => quantized,
+            None => {
+                let raw = encode_rgba(&resized)?;
+                oxipng::optimize_from_memory(&raw, &oxipng_options(settings, true)).unwrap_or(raw)
+            }
+        };
+        return Ok(Some(insert_logical_size(&encoded, image.width, image.height)));
+    }
     if data.len() >= settings.args.png_quantize_min_bytes {
         if let Some(quantized) = quantize(&image, settings)? {
             if settings.worth(data.len(), quantized.len()) {

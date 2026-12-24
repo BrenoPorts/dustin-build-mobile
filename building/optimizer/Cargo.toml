@@ -12,6 +12,8 @@ path = "src/main.rs"
 anyhow = "1"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
+crc32fast = "1"
+fast_image_resize = "6"
 globset = "0.4"
 imagequant = { version = "4", default-features = false, features = ["threads"] }
 jpeg-decoder = { version = "0.3", default-features = false }

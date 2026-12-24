@@ -107,6 +107,15 @@ class Assets
 			}
 		}
 
+		#if (mobile && !macro)
+		var gpuBitmap = funkin.backend.system.GPUBitmapData.load(id, pushToGPU);
+		if (gpuBitmap != null)
+		{
+			if (useCache && cache.enabled) cache.setBitmapData(id, gpuBitmap);
+			return gpuBitmap;
+		}
+		#end
+
 		var image = LimeAssets.getImage(id, false);
 
 		if (image != null)
@@ -242,24 +251,15 @@ class Assets
 	}
 
 	#if (mobile && lime_vorbis && !macro)
-	static var __streamBytes:Map<String, lime.utils.Bytes> = new Map();
-	static var __streamOrder:Array<String> = [];
-	static inline var STREAM_BYTES_LIMIT:Int = 8;
+	static var __streamBytes:haxe.ds.WeakMap<VorbisFile, haxe.io.Bytes> = new haxe.ds.WeakMap();
 
 	static function streamFromBytes(id:String):VorbisFile
 	{
-		var bytes = __streamBytes.get(id);
-		if (bytes == null)
-		{
-			bytes = LimeAssets.getBytes(id);
-			if (bytes == null) return null;
-			__streamBytes.set(id, bytes);
-		}
-		__streamOrder.remove(id);
-		__streamOrder.push(id);
-		while (__streamOrder.length > STREAM_BYTES_LIMIT)
-			__streamBytes.remove(__streamOrder.shift());
-		return VorbisFile.fromBytes(bytes);
+		var bytes:haxe.io.Bytes = LimeAssets.getBytes(id);
+		if (bytes == null) return null;
+		var vorbisFile = VorbisFile.fromBytes(bytes);
+		if (vorbisFile != null) __streamBytes.set(vorbisFile, bytes);
+		return vorbisFile;
 	}
 	#end
 
@@ -463,6 +463,9 @@ class Assets
 			return false;
 		}
 		#else
+		#if (mobile && !macro)
+		if (bitmapData is funkin.backend.system.GPUBitmapData) return bitmapData.width > 0;
+		#end
 		return (bitmapData != null && #if !lime_hybrid bitmapData.image != null #else bitmapData.__handle != null #end);
 		#end
 		#else
@@ -518,6 +521,16 @@ class Assets
 				return promise.future;
 			}
 		}
+
+		#if (mobile && !macro)
+		var gpuBitmap = funkin.backend.system.GPUBitmapData.load(id);
+		if (gpuBitmap != null)
+		{
+			if (useCache && cache.enabled) cache.setBitmapData(id, gpuBitmap);
+			promise.complete(gpuBitmap);
+			return promise.future;
+		}
+		#end
 
 		LimeAssets.loadImage(id, false).onComplete(function(image)
 		{
